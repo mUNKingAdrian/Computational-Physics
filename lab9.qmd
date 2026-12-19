@@ -1,0 +1,143 @@
+---
+title: "Lab 9: Diffusion by Random Walk"
+subtitle: "PHYS 215 - Finite differences and the coffee-and-cream problem"
+author: "Adrian L King"
+format:
+  pdf:
+    pdf-engine: pdflatex
+    toc: true
+    number-sections: true
+    documentclass: scrartcl
+    geometry: margin=0.8in
+    fontsize: 11pt
+    colorlinks: true
+    include-in-header:
+      text: |
+        \usepackage{amsmath}
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+---
+
+# Introduction
+
+This lab calculates how a small drop of cream spreads through coffee. Individual particles move randomly, and their combined motion produces a concentration profile that broadens over time. The one-dimensional diffusion equation describes how that profile changes.
+
+We study this spreading in two ways. First, we use finite differences to update the concentration on a grid. Then we follow many independent random walkers and count their positions. We compare the concentration profiles and check how their widths change with time.
+
+We use one chosen length unit and one chosen time unit. The cream starts at the center, and its total amount is scaled to one. The concentration can therefore also be interpreted as probability density. The model includes random motion along one axis. The ends of the grid lie beyond the region particles can reach during the calculation.
+
+# Numerical method
+
+The diffusion equation in one dimension is
+
+$$\frac{\partial\rho(x,t)}{\partial t}
+=D\frac{\partial^2\rho(x,t)}{\partial x^2}.$$
+
+Here $\rho(x,t)$ is concentration at position $x$ and time $t$. The diffusion coefficient $D$ sets how quickly the cream spreads and has units of length squared per time. We label positions by $x_i=i\Delta x$ and times by $t_n=n\Delta t$.
+
+## Finite-difference update
+
+We estimate the time derivative using the current and next time levels. We estimate the second spatial derivative using neighboring grid points:
+
+$$\frac{\rho_i^{n+1}-\rho_i^n}{\Delta t}
+\approx D\frac{\rho_{i+1}^n-2\rho_i^n+\rho_{i-1}^n}{(\Delta x)^2}.$$
+
+Solving for the new concentration gives
+
+$$\boxed{\rho_i^{n+1}=\rho_i^n+
+\alpha\left(\rho_{i+1}^n-2\rho_i^n+\rho_{i-1}^n\right)},
+\qquad\alpha=\frac{D\Delta t}{(\Delta x)^2}.$$
+
+This is the forward-time, centered-space method. Every new concentration is calculated using values from the same preceding time level. In one dimension, the update is stable for $0\leq\alpha\leq1/2$. We use $\alpha=1/2$, giving
+
+$$\rho_i^{n+1}=\frac{\rho_{i-1}^n+\rho_{i+1}^n}{2}.$$
+
+## Random steps and diffusion
+
+A walker moves one spacing $\Delta x$ left or right in each time step, with equal probability. Its average step is zero. For independent steps, the expected mean-square displacement after $n$ steps is
+
+$$\langle x^2\rangle=n(\Delta x)^2.$$
+
+For diffusion from the origin, $\langle x^2\rangle=2Dt$. Since $t=n\Delta t$, the two descriptions agree when
+
+$$\boxed{D=\frac{(\Delta x)^2}{2\Delta t}}.$$
+
+With $\Delta x=1$ and $\Delta t=1$, this gives $D=0.5$ and $\alpha=1/2$. The probability of arriving at a grid point is half the previous probability at each neighbor. This is the same update used in the finite-difference calculation.
+
+# Problem 1: diffusion from a central deposit
+
+Find the concentration profile as a deposit initially at $x=0$ spreads over time. We calculate 800 time steps and save profiles at three selected times.
+
+| Setting | Value |
+|:--|:--|
+| Grid spacing | $\Delta x=1$ length unit |
+| Time step | $\Delta t=1$ time unit |
+| Diffusion coefficient | $D=0.5$ length units squared per time unit |
+| Grid range | $-850\leq x\leq850$ |
+| Grid points | 1701 |
+| Duration | 800 time units |
+| Saved profiles | $t=50$, 200, and 800 |
+
+Initially, the center cell has concentration $1/\Delta x$, and every other cell has zero concentration. Thus $\sum_i\rho_i\Delta x=1$. The end cells stay at zero. During 800 steps, probability can travel at most 800 grid spacings from the origin, so the ends at $\pm850$ do not affect the results.
+
+At each saved time, we calculate the total amount, mean position, and variance. The total should remain one, the mean should stay zero, and the variance should grow as $2Dt$.
+
+# Problem 2: spreading by random walkers
+
+Estimate the same concentration profile by following particles that start at the origin. At each step, each particle independently chooses left or right.
+
+| Setting | Value |
+|:--|:--|
+| Walkers | 100,000 |
+| Step length | 1 length unit |
+| Time per step | 1 time unit |
+| Steps | 800 |
+| Probability of each direction | $1/2$ |
+| Random seed | 21509 |
+
+At each saved time, we count how many particles occupy each cell. Dividing by the walker count and cell width gives the estimated density:
+
+$$\rho_i\approx\frac{N_i}{N_{\mathrm{walkers}}\Delta x}.$$
+
+The fixed seed makes the calculation reproducible. A finite number of particles produces statistical variation in the histogram. Increasing the walker count would reduce this variation.
+
+## Comparison of concentration profiles
+
+We compare the methods at $t=50$, 200, and 800. The curves broaden and their peaks fall as the cream spreads. Random-walk samples closely follow the finite-difference profiles.
+
+![Concentration profiles at three times. Curves show the finite-difference calculation and points show random walkers.](figures/profiles.png){#fig-profiles width=95%}
+
+Each step changes an integer position from even to odd or from odd to even. At the sampled even times, walkers occupy even positions. The plots display these occupied positions.
+
+![Profiles displayed separately at each saved time. Each panel uses a position range suited to the profile width.](figures/snapshots.png){#fig-snapshots width=100%}
+
+The agreement follows from the common neighbor-average update. The finite-difference calculation evolves the probability distribution directly, while the particle counts estimate that distribution through repeated random steps.
+
+## Mean position and profile width
+
+For the grid calculation, the mean position and variance are
+
+$$\bar x=\sum_i x_i\rho_i\Delta x,\qquad
+\sigma_x^2=\sum_i(x_i-\bar x)^2\rho_i\Delta x.$$
+
+For the walkers, we calculate these quantities from their positions. Variance measures the squared width around the mean. The expected mean is zero, so the theoretical variance equals the mean-square displacement, $\sigma_x^2=2Dt$. With $D=0.5$, its expected value is numerically equal to the elapsed time in the chosen units.
+
+![Variance compared with the prediction $2Dt$. The finite-difference values follow the line, and the walker values lie close to it.](figures/variance.png){#fig-variance width=90%}
+
+At $t=800$, the expected variance is 800 length units squared. The random-walk variance is about 802.624, a difference of about 0.33%. This small difference is consistent with variation from a finite random sample.
+
+{{< include results.md >}}
+
+# Discussion and conclusion
+
+Both calculations describe the spreading of a central deposit. The finite-difference method gives a symmetric profile with constant total amount. The random-walk histogram closely follows that profile at all three saved times.
+
+The width provides a second check. The finite-difference variance follows $2Dt$ to floating-point precision. At $t=800$, the walker mean is about $-0.0167$ length units and its variance is about 802.624 length units squared. The small mean displacement and variance difference arise from the finite random sample.
+
+The connection between the methods follows from the step sizes. A symmetric walk has $D=(\Delta x)^2/(2\Delta t)$, giving $\alpha=1/2$. Each method then transfers half of the probability at a point to each neighbor in one step. The ratio $D\Delta t/(\Delta x)^2$ also controls the stability of the explicit grid method. The chosen grid contains every reachable position during the run.
+
+\newpage
+
+# Appendix: complete Python program
+
+{{< include code.md >}}

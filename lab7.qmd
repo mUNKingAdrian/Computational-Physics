@@ -1,0 +1,206 @@
+---
+title: "Lab 7: Electric Potential and Fields"
+author: "Adrian L King"
+subtitle: "PHYS 215 - Gauss-Seidel relaxation and Poisson's equation"
+format:
+  pdf:
+    pdf-engine: pdflatex
+    toc: true
+    number-sections: true
+    documentclass: scrartcl
+    geometry: margin=0.8in
+    fontsize: 11pt
+    colorlinks: true
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+---
+
+## Introduction
+
+This lab uses a computer to find electric potential, $V$, and electric field, $\mathbf E$. Potential is electric potential energy per unit charge. The electric field tells us the force per unit positive test charge. Once the potential is known, we find the field by measuring how quickly the potential changes with position.
+
+We study three setups: two parallel plates, a metal bar inside a hollow metal prism, and a charge inside a box. The first two have no charge in the space where we calculate the potential, so they use Laplace's equation. The charge problem uses Poisson's equation, which includes charge density. A grounded conductor is held at 0 V. Boundary conditions are the rules we set at the edges, such as holding a wall at a fixed potential.
+
+The goal is to solve these equations on a grid, draw the results, and check that they make physical sense. We also test two ways to reduce the work: taking larger steps toward the solution and using mirror symmetry. For the charge, we compare with a known formula and distinguish errors caused by the grid, the box walls, and stopping the calculation too early.
+
+We use the same chosen length unit throughout. Potential is in volts, and field is in volts per length unit. To keep the charge calculations simple, we choose units in which charge divided by vacuum permittivity is one. The charges and conductors are stationary, and the space between conductors is treated as vacuum.
+
+## Numerical method
+
+Gauss's law relates the field to charge density, $\rho$. The symbol $\epsilon_0$ is the permittivity of vacuum. Combining Gauss's law with $\mathbf E=-\nabla V$ gives Poisson's equation:
+
+$$\nabla\cdot\mathbf E=\frac{\rho}{\epsilon_0},\qquad
+\mathbf E=-\nabla V,\qquad
+\boxed{\nabla^2 V=-\frac{\rho}{\epsilon_0}}.$$
+
+The gradient, $\nabla V$, measures how potential changes with position. The minus sign means that the field points toward lower potential. The Laplacian, $\nabla^2 V$, adds the second derivatives in each spatial direction.
+
+We replace continuous space with evenly spaced grid points. The distance between neighbors is $h$, and the indices $i,j,k$ label positions in $x,y,z$. To estimate the second derivative, first write Taylor expansions at the two neighboring points:
+
+$$V(x\pm h)=V\pm hV_x+\frac{h^2}{2}V_{xx}
+\pm\frac{h^3}{6}V_{xxx}+\frac{h^4}{24}V_{xxxx}+\cdots.$$
+
+Here $V_x=\partial V/\partial x$ and $V_{xx}=\partial^2V/\partial x^2$. Adding the two expansions cancels the odd-derivative terms. Rearranging gives
+
+$$V_{xx}=\frac{V_{i+1,j,k}-2V_{i,j,k}+V_{i-1,j,k}}{h^2}
++O(h^2).$$
+
+The notation $O(h^2)$ describes the leading error from this approximation. For a smooth potential, halving $h$ should reduce this part of the error by about four. Apply the same steps in $y$ and $z$, then add the results:
+
+$$\frac{\sum_{\text{six neighbors}}V-6V_{i,j,k}}{h^2}
+=-\frac{\rho_{i,j,k}}{\epsilon_0}+O(h^2).$$
+
+Solve for the potential at the middle point to get the value we aim for in each update, called $V^*$:
+
+$$\boxed{V^*_{i,j,k}=\frac{1}{6}\left(
+\sum_{\text{six neighbors}}V+\frac{h^2\rho_{i,j,k}}{\epsilon_0}\right)}.$$
+
+In 3D, each point has six nearest neighbors: two along each axis. If the potential does not change in $z$, only four neighbors are needed:
+
+$$\boxed{V^*_{i,j}=\frac{1}{4}\left(V_{i+1,j}+V_{i-1,j}
++V_{i,j+1}+V_{i,j-1}+\frac{h^2\rho_{i,j}}{\epsilon_0}\right)}.$$
+
+Setting $\rho=0$ gives the update for both charge-free problems. In that case, the target potential is simply the average of the neighboring potentials. The smooth-potential error estimate does not apply directly at a point charge or a sharp conductor corner.
+
+### Gauss-Seidel and over-relaxation
+
+Relaxation means starting with a guess and repeatedly improving it. One full pass through the grid is called a sweep. In the Gauss-Seidel method, we use each new potential as soon as it is calculated. Fixed conductor and wall potentials are never changed. The general update is
+
+$$V_{\mathrm{new}}=V_{\mathrm{old}}+
+\omega\left(V^*-V_{\mathrm{old}}\right).$$
+
+The number $\omega$ controls the size of the update. With $\omega=1$, we move directly to the Gauss-Seidel target. With $1<\omega<2$, we move slightly beyond it. This is successive over-relaxation, or SOR, and it often reaches the solution in fewer sweeps. We use $\omega=1.85$ for the plates and 3D charge, 1.8 for the prism, and 1.9 for the 2D charge. These values work for these runs; they are not guaranteed to be the fastest choices. Sweeps count calculation steps, not the passage of physical time.
+
+After each sweep, we check two quantities: the largest change made to any potential, and the largest remaining difference $|V^*-V|$. The second quantity checks how closely the grid values satisfy the update equation; it is labeled the "stencil defect" in the graph and data. Both must fall below $10^{-9}$ V, after at least ten sweeps. If this does not happen before the sweep limit, the program reports an error.
+
+For $d$ spatial dimensions, the remaining error in the grid version of Poisson's equation is $2d|V^*-V|/h^2$. Reaching the stopping rule means the iteration has settled down. It does not mean that the grid spacing is small enough or that the box walls are far enough away.
+
+### Calculate electric field
+
+Away from the edges, we estimate the slope using the potentials one point on each side. This is called a centered difference:
+
+$$E_x\approx-\frac{V_{i+1,j}-V_{i-1,j}}{2h},\qquad
+E_y\approx-\frac{V_{i,j+1}-V_{i,j-1}}{2h}.$$
+
+The 3D model also calculates $E_z$. At an edge, we use points on the available side to estimate the slope. The field inside the metal bar is zero. Just outside its surface, the slope estimate uses values from both metal and vacuum, so the first layer of field values should be treated as an approximation to the surface field. In the plots, equal-length arrows show direction; the separate field-magnitude plot shows strength.
+
+## Problem 1: parallel plates in a square
+
+Find the potential and electric field between two parallel plates at $x=-1$ and $x=+1$, held at $-1$ and $+1$ V. Each plate extends from $y=-1$ to $y=+1$. For this model, we choose $\partial V/\partial y=0$ at the top and bottom edges, meaning that no electric field points through those edges. This represents ideal parallel plates and leaves out the bending of field lines around the ends of real finite plates.
+
+| Setting | Value |
+|:--|:--|
+| Domain | $[-1,1]\times[-1,1]$ |
+| Grid | $81\times81$, $h=0.025$ |
+| Left/right electrodes | $-1$ V / $+1$ V |
+| Horizontal edges | $\partial V/\partial y=0$ |
+| Interior initial guess | Zero |
+
+To apply the top and bottom rule, we imagine one extra grid point beyond an edge and give it the same potential as its mirror point inside. For example, at the bottom, $V_{i,-1}=V_{i,1}$. These extra points are called ghost nodes. At the corners, we keep the plate potentials fixed. With these conditions, the exact solution is
+
+$$V(x,y)=x,\qquad\mathbf E=(-1,0).$$
+
+The potential should increase linearly from left to right, while the field points from the positive right plate to the negative left plate. Identical grids and stopping criteria allow a direct comparison of GS and SOR sweep counts.
+
+![Parallel-plate potential and electric-field magnitude.](figures/plates.png){width=100%}
+
+![Convergence comparison using the maximum unrelaxed stencil defect.](figures/convergence.png){width=85%}
+
+## Problem 2: hollow prism and inner bar
+
+Find the potential and electric field between a square metal bar at 1 V and a hollow square prism at 0 V. The bar is centered inside the prism. For this model, we choose outer walls at $x,y=\pm1$ and a bar occupying $|x|,|y|\leq0.35$. We assume that both extend indefinitely in $z$, allowing us to calculate their 2D cross-section. These chosen dimensions define the model; a different bar width would give a different result.
+
+We use an $81\times81$ grid with the conductor surfaces on grid lines. The outer walls stay at 0 V, and all points on or inside the bar stay at 1 V. We update only the vacuum points between them. The field points from the bar toward the outer walls and becomes stronger near the corners. For a perfectly sharp corner, the largest calculated field can keep increasing as the grid becomes finer.
+
+### Symmetry reduction
+
+The setup looks the same after reflection across either axis. Its potential therefore obeys $V(-x,y)=V(x,y)=V(x,-y)$. We solve the problem a second time using only the upper-right quarter, $0\leq x,y\leq1$, with $41\times41$ points. On the two symmetry axes outside the bar, the field component crossing the axis is zero. We apply this rule with the same mirror-point method used for the plates. The top and right walls stay at 0 V. Finally, we reflect the quarter solution to recover the whole square and compare it with the full-grid calculation.
+
+Solving one quarter means updating fewer points. The results list both the number of sweeps and the number of points allowed to change. The JSON file also records run times, but these timings are not a careful speed test because compilation and other computer activity can affect them.
+
+![Potential and field outside the square bar. The solid conductor is masked in the displayed maps.](figures/bar.png){width=100%}
+
+## Problem 3: localized charge in a grounded box
+
+### Problem and choice of geometry
+
+Find the potential and electric field of a charge at the center of a grounded box, then compare the result with a known formula. We calculate two geometries. A charge concentrated at one point in three-dimensional space has potential $V=q/(4\pi\epsilon_0r)$ when the walls are infinitely far away. A model that assumes no change in $z$ instead describes a line of charge extending along $z$. Its potential depends on $\ln r$, rather than $1/r$.
+
+In the 2D model, we divide the source strength by the cell area, $h^2$, to keep charge per unit length fixed. In the 3D model, we divide by the cell volume, $h^3$, to keep total charge fixed. We compare each result with the formula for its own geometry. A 2D slice through the center displays the 3D result.
+
+### Consistent 2D calculation
+
+Here $\lambda$ means charge per unit length along $z$. Choose units with $\lambda/\epsilon_0=1$. Put the source at the central grid point, with no charge at the other points:
+
+$$\left(\frac{\rho}{\epsilon_0}\right)_{0,0}=\frac{1}{h^2},
+\qquad\sum_{i,j}\frac{\rho_{i,j}}{\epsilon_0}h^2=1.$$
+
+The sum checks that the charge per unit length stays fixed as $h$ changes. The square walls are at $x,y=\pm4$, the grid has 101 points per side, and $h=0.08$. If the walls were infinitely far away, Gauss's law around a line charge would give
+
+$$E_r=\frac{1}{2\pi r},\qquad
+V(r)-V(r_0)=-\frac{1}{2\pi}\ln\left(\frac{r}{r_0}\right).$$
+
+Here $r$ is distance from the charge, and $r_0$ is a chosen reference distance. Only potential differences matter, so we subtract the calculated potential at $r_0=2$ from each plotted value. We sample along the positive $x$ axis. The square walls still affect the solution even after this subtraction. We leave out the source point and its first two neighbors because the grid is least accurate close to the source.
+
+![Two-dimensional line-source potential and field magnitude.](figures/charge2d.png){width=100%}
+
+![Reference-subtracted potential compared with the infinite-line expression.](figures/radial2d.png){width=90%}
+
+### Three-dimensional point charge and Coulomb comparison
+
+For the 3D model, choose units with $q/\epsilon_0=1$. We represent the charge in one central cubic cell of volume $h^3$:
+
+$$\left(\frac{\rho}{\epsilon_0}\right)_{0,0,0}=\frac{1}{h^3},
+\qquad\sum_{i,j,k}\frac{\rho_{i,j,k}}{\epsilon_0}h^3=1.$$
+
+The sum checks that the total charge stays fixed when the spacing changes. All six walls stay at 0 V. We keep the charge density fixed at the center but let the potential there change during relaxation. For an isolated charge with no nearby walls, the known formulas are
+
+$$\boxed{V_{\mathrm C}(r)=\frac{1}{4\pi r},\qquad
+E_{\mathrm C}(r)=\frac{1}{4\pi r^2}}.$$
+
+These formulas set the potential to zero infinitely far away. Our grounded walls are a finite distance away, so they change the answer: charge rearranges on the walls and adds to the field inside. The cube also treats different directions differently. For a clear comparison, all distance plots sample along the positive $x$ axis.
+
+We use three runs to distinguish the effects of wall distance and grid spacing:
+
+| Run | Half-width $L$ | Grid | Spacing $h$ | Purpose |
+|:--|--:|:--|--:|:--|
+| Small | 2 | $41^3$ | 0.1 | Nearer grounded boundary |
+| Large | 4 | $81^3$ | 0.1 | Move walls out at fixed spacing |
+| Coarse | 4 | $41^3$ | 0.2 | Compare spacing at fixed boundary |
+
+The grid gives a finite potential at the source cell. An ideal point charge instead has a potential that grows without limit as $r$ approaches zero, so we do not compare the two at the center. Nearby values also depend strongly on the spacing and direction of the grid. The slice plots use the full calculated color range. Because the source peak is large, smaller changes far from the center are harder to see in these plots.
+
+![Three-dimensional point-charge result in the central plane.](figures/charge3d.png){width=100%}
+
+![Potential along the positive x axis for two box sizes and free space.](figures/radial3d.png){width=90%}
+
+![Radial field along the positive x axis. Near-source grid errors are strongest.](figures/field3d.png){width=90%}
+
+{{< include results.md >}}
+
+## Discussion and conclusion
+
+The plate calculation agrees with the known solution $V=x$ and $\mathbf E=(-1,0)$. This checks the potential updates, the boundary conditions, and the direction and strength of the field. SOR reaches the same answer in fewer sweeps.
+
+For the prism, holding the bar and walls at their stated potentials is enough to calculate the field between them. We do not need to enter their surface charges first. Solving only one quarter reduces the work, and reflecting that answer gives close agreement with the full calculation. The strongest field is near the sharp corners, where the largest value depends on the grid spacing.
+
+The charge calculations show why we must match the formula to the geometry and keep the total source strength fixed. The 2D line-charge model follows a logarithmic potential, while the 3D point-charge model approaches $1/r$. Moving the grounded walls farther away improves the comparison with an isolated charge. Reducing the grid spacing improves a different part of the approximation. Running more sweeps alone cannot correct either of these limitations.
+
+## Reproduce the calculation
+
+The separate Python script runs the models, checks the results, and saves the data, figures, and `verification.json`. It also updates the results section and code appendix. Run these commands from the Lab 7 folder:
+
+```bash
+python lab7.py --batch --backend auto
+quarto render lab7.qmd --to pdf
+```
+
+The option `--backend root` selects ROOT plots using TH2D, TArrow, and TGraph. NumPy and Numba are required for calculations; Matplotlib is needed only for its fallback backend. Quarto and a TeX distribution create the PDF. Keep `figures/`, `results.md`, and `code.md` beside the Quarto file. The complete Python program is included in the appendix.
+
+\newpage
+
+## Appendix: complete Python program
+
+{{< include code.md >}}

@@ -1,0 +1,181 @@
+---
+title: "Lab 6: Planetary Motion"
+author: "Adrian L King"
+subtitle: "PHYS 215 - Numerical trajectories and verification"
+format:
+  pdf:
+    toc: true
+    number-sections: true
+    documentclass: scrartcl
+    geometry: margin=0.8in
+    fontsize: 11pt
+    colorlinks: true
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+---
+
+## What this lab does
+
+This lab uses a computer to model Earth's motion around the Sun. In this model, the Sun stays still. The program uses the Euler-Cromer method to calculate Earth's position one small step at a time. Distance is measured in astronomical units (AU), time in years, and mass in solar masses.
+
+The program `lab6.py` calculates the orbit, saves the results, and checks them. Importing the program does not start the full calculation. NumPy prepares data for plotting and fits orbital ellipses by least squares. The circular example is saved in `earth_orbit.csv`; the additional eccentric Earth orbit is saved in `earth_elliptical_orbit.csv`.
+
+Run these commands in this folder to create the files and report:
+
+```bash
+python lab6.py --batch
+quarto render lab6.qmd --to pdf
+```
+
+The plot needs ROOT, NumPy, and PyROOT. Quarto also needs TeX to make the PDF. Keep `results.md`, `code.md`, and `figures/` in this folder.
+
+## The model
+
+The Sun is at the center, at coordinates $(0,0)$. Earth's position is $(x,y)$. The model ignores the Sun's motion, other planets, and Earth's pull on the Sun. Gravity pulls Earth toward the Sun. The distance is
+
+$$r=\sqrt{x^2+y^2}.$$
+
+In this model, $GM_\odot=4\pi^2\ \mathrm{AU^3/yr^2}$. An object in a circular orbit 1 AU from the Sun then takes one model year to go around. This is a teaching model, not an exact prediction of Earth's real orbit. Gravity gives this acceleration:
+
+$$\ddot x=-\frac{4\pi^2x}{r^3},\qquad
+\ddot y=-\frac{4\pi^2y}{r^3}.$$
+
+| Quantity | Value |
+|:--|:--|
+| Initial position | $x_0=1$ AU, $y_0=0$ |
+| Initial velocity | $v_{x,0}=0$, $v_{y,0}=2\pi$ AU/yr |
+| Baseline time step | $\Delta t=0.001$ yr |
+| Duration | 1 yr |
+
+The starting speed is $\sqrt{GM_\odot/r_0}=2\pi$ AU/yr. This gives Earth a circular, counterclockwise orbit in the model. Earth's mass cancels from the acceleration because the Sun is fixed.
+
+The `PLANETS` dictionary stores the mass in kilograms, orbital semi-major axis in AU (`radius_AU`), and eccentricity for all eight planets plus Pluto. Here "radius" means the orbit's semi-major axis, not the body's physical radius. Rounded planetary masses come from the [NASA Planetary Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/). The eight planets' orbital values are the J2000 base elements in [JPL Table 1](https://ssd.jpl.nasa.gov/planets/approx_pos.html); the Earth entry uses Earth-Moon barycenter elements as an approximation. Pluto's mass ($1.303\times10^{22}$ kg), semi-major axis (39.48168677 AU), and eccentricity (0.24880766) come from the mass and J2000 mean-element sections of the [NASA Pluto Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/plutofact.html). These are reference values, not current-date positions.
+
+The reusable `planet_initial_conditions(name)` function places a selected planet at perihelion on the positive x-axis, moving counterclockwise:
+
+$$r_p=a(1-e),\qquad (x_0,y_0)=(r_p,0),\qquad
+(v_{x,0},v_{y,0})=\left(0,\sqrt{\frac{GM_\odot(1+e)}{a(1-e)}}\right).$$
+
+Planet mass is stored for later extensions; it cancels from acceleration in the fixed-Sun model. All catalog orbits use a chosen starting direction and plane, without measured phases, inclinations, or mutual forces. The current circular Earth demonstration remains the default. To calculate one ideal Mars orbit:
+
+```python
+initial = lab6.planet_initial_conditions("Mars")
+period = lab6.PLANETS["Mars"]["radius_AU"]**1.5  # years, GM = 4*pi**2
+states = lab6.euler_cromer(t_end=period, **initial)
+t, x, y, vx, vy, r = lab6.trajectory_arrays(states)
+```
+
+## How the program calculates the orbit
+
+At each step, the program saves the time, position, velocity, and distance: $(t,x,y,v_x,v_y,r)$. It finds the distance, updates the velocity, then uses the new velocity to update the position:
+
+$$r_n=\sqrt{x_n^2+y_n^2},$$
+$$v_{x,n+1}=v_{x,n}-\frac{4\pi^2x_n}{r_n^3}\Delta t,
+\qquad v_{y,n+1}=v_{y,n}-\frac{4\pi^2y_n}{r_n^3}\Delta t,$$
+$$x_{n+1}=x_n+v_{x,n+1}\Delta t,
+\qquad y_{n+1}=y_n+v_{y,n+1}\Delta t,$$
+$$r_{n+1}=\sqrt{x_{n+1}^2+y_{n+1}^2}.$$
+
+The program recalculates $r$ from the new position at every step. The distance is not fixed at 1 AU. The calculated orbit may not be a perfect circle because the program uses small time steps. If the total time does not divide evenly by the step size, the last step is shorter.
+
+## The orbit and its shape
+
+The program saves the first orbit in `earth_orbit.csv`, with one row per time step. The `trajectory_arrays` function returns arrays for time, position, velocity, and distance, including the starting values. Plot $y$ against $x$ to see the orbit, or plot $r$ against $t$ to see how the distance changes. You can use the arrays to make ROOT graphs.
+
+```python
+import lab6
+states = lab6.euler_cromer()
+t, x, y, vx, vy, r = lab6.trajectory_arrays(states)
+```
+
+For comparison, an ideal circular orbit has $x(t)=\cos(2\pi t)$ and $y(t)=\sin(2\pi t)$ AU. The `plot_orbit(x, y)` function uses ROOT to plot the calculated orbit. It saves the image in `figures/`.
+
+Running `python lab6.py` uses batch mode: it saves the figures without opening a ROOT window. The `animate_orbit(t, x, y)` function saves a looping animation as `figures/earth_orbit.gif`. The animation uses an 800-by-800 pixel canvas with equal axis scales. A red dot shows Earth's position, a blue line shows its path, and an orange star marks the fixed Sun. The time shown is in model years. By default, the animation has 101 frames with a display delay of 0.06 seconds per frame; this does not change the calculation time step. Open the saved GIF to watch the animation. The optional `--live` flag opens the live window again, while `--batch` explicitly selects the default batch behavior. The PDF includes the orbit image below.
+
+![Earth orbit over one year, calculated using Euler-Cromer with a 0.001 yr time step. Both axes use the same scale in AU. The Sun is fixed at the origin; the dashed reference is a circle of radius 1 AU. The numerical orbit nearly overlaps it.](figures/earth_orbit.png){width=85%}
+
+To estimate the orbit's size and shape, the program finds the smallest and largest distances from the Sun:
+
+$$r_p=\min(r_n),\qquad r_a=\max(r_n).$$
+
+For an oval (ellipse) with the Sun at one focus, the closest and farthest distances give the semi-major axis $a$, semi-minor axis $b$, and eccentricity $e$:
+
+$$a=\frac{r_a+r_p}{2},\qquad
+e=\frac{r_a-r_p}{r_a+r_p},\qquad
+b=\sqrt{r_ar_p}=a\sqrt{1-e^2}.$$
+
+The axes $a$ and $b$ are in AU. Eccentricity $e$ has no units. It tells how stretched the ellipse is. The axes are half-widths, so the full widths are $2a$ and $2b$. These estimates work best when the data includes both the closest and farthest points. A short part of an orbit may give a poor estimate. The calculated path is not a perfect ellipse, so these values are not an exact fit.
+
+```python
+shape = lab6.orbital_shape(r)
+a = shape["semi_major_axis_AU"]
+b = shape["semi_minor_axis_AU"]
+e = shape["eccentricity"]
+```
+
+For the model's circular starting orbit, the exact values are $a=b=1$ AU and $e=0$. The calculation may give a small nonzero value. This is not Earth's measured orbital eccentricity.
+
+## Checking the calculations
+
+### Kepler's second law: equal areas in equal times
+
+The additional Earth run uses the catalog eccentricity $e=0.01671123$, starts at perihelion, and covers one complete model period. Its finest step is the period divided by 8000. The original circular Earth example is retained separately.
+
+The line from the Sun to Earth sweeps out equal areas in equal time intervals. We measure each small signed triangle directly from successive numerical positions:
+
+$$\Delta A_n=\frac12(x_ny_{n+1}-y_nx_{n+1}),\qquad
+\dot A_n\simeq\frac{\Delta A_n}{t_{n+1}-t_n}.$$
+
+Adding these triangles gives cumulative swept area. We compare the area swept in each of 12 equal time intervals over the orbit. A constant areal rate also follows from $\dot A=h_z/2$, where $h_z=xv_y-yv_x$ is the specific angular momentum. Dividing by the actual time difference handles a shortened final integration step correctly. Cumulative area is interpolated at bin boundaries when necessary.
+
+![Earth: cumulative swept area and area per equal-time interval. The normalized areas should be 1; the vertical scale is deliberately fixed to show their agreement.](figures/earth_kepler_second_law.png){width=95%}
+
+![Four highlighted sectors from the eccentric Earth run. Each spans the same time, about one twelfth of a year, and has the same swept area within numerical precision. Equal coordinate scales are used.](figures/earth_equal_area_sectors.png){width=85%}
+
+This is a check of the discrete swept areas, not a claim of exact integration of the continuous curved sectors. Central-force Euler-Cromer preserves angular momentum in exact arithmetic and hence preserves triangle area per unit time. Equal areas alone do not prove that the orbit's shape, phase, or period is accurate. The relative tolerance for the area check is $10^{-10}$; the observed differences are much smaller.
+
+### Checking that the trajectories are ellipses
+
+The earlier estimates from closest and farthest distance assume an ellipse. To test the shape independently, the new `fit_kepler_ellipse(x, y)` function fits all the calculated positions to a conic with one focus at the Sun:
+
+$$r+e_x\,x+e_y\,y=p,\qquad
+r_{\mathrm{fit}}(\theta)=\frac{p}{1+e_x\cos\theta+e_y\sin\theta}.$$
+
+Here $e_x$ and $e_y$ are the components of the eccentricity vector. Least squares determines $p$, $e_x$, and $e_y$ from the data. An ellipse requires $p>0$ and $e=\sqrt{e_x^2+e_y^2}<1$. Its semi-axes are
+
+$$a=\frac{p}{1-e^2},\qquad b=a\sqrt{1-e^2}.$$
+
+We measure the fractional radial residual $(r-r_{\mathrm{fit}})/r$ and compare fitted $a$ and $e$ with the input values. The check is repeated for all eight planets and Pluto, each over a full orbit with 4000 steps per model period. The orbits are independent fixed-Sun simulations, not a simultaneous gravitational model of the solar system.
+
+![Numerical trajectories in blue and fitted ellipses in dashed red, with the Sun marked at the focus. The curves almost overlap. Each panel has equal x and y scales; scales differ between bodies. Earth's ellipse is nearly circular because its eccentricity is small.](figures/planet_ellipse_verification.png){width=100%}
+
+{{< include kepler_results.md >}}
+
+The selected acceptance tolerances are RMS fractional radial residual below $10^{-5}$, relative semi-major-axis error below $10^{-4}$, and absolute eccentricity error below $5\times10^{-4}$. These are numerical checks of this model, not observational uncertainty limits. Earth's additional runs at 2000, 4000, and 8000 steps show the fitted eccentricity approaching its catalog value and the residual decreasing. Finite-step trajectories are approximately elliptical, not exact conics. A circle is also an ellipse, with $a=b$ and $e=0$.
+
+Equal-time measurements are saved in `earth_swept_areas.csv`. Full ellipse fits, tolerances, and check results are included in `verification.json` under `kepler_verification`.
+
+### Original circular-orbit checks
+
+{{< include results.md >}}
+
+The program calculates one year of motion with three step sizes: 0.001, 0.0005, and 0.00025 yr. It records the closest and farthest distances from the Sun, how far Earth ends from its starting point, and changes in energy and angular momentum:
+
+$$\epsilon=\tfrac12(v_x^2+v_y^2)-\frac{4\pi^2}{r},\qquad
+h_z=xv_y-yv_x.$$
+
+In the physical model, energy and angular momentum stay constant. The Euler-Cromer method keeps angular momentum almost constant, but energy changes slightly in the calculation. The file `verification.json` records the settings and results. Small errors here do not guarantee accuracy for every orbit or step size.
+
+## Conclusions and source scope
+
+Add conclusions, assignment details, and references here after checking the results.
+
+\newpage
+
+## Appendix: complete Python program
+
+This appendix includes the separate `lab6.py` file. Rerun Python after code changes to refresh it.
+
+{{< include code.md >}}
