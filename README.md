@@ -2,30 +2,57 @@
 
 **Adrian King · University of Illinois Chicago · PHYS 215**
 
-How can you tell whether a numerical model is giving a meaningful answer? These four studies use different checks, from comparing two independent models of diffusion to testing a simulation against a known physical law.
+How can you tell whether a numerical model is giving a meaningful answer? These nine studies use different checks, from comparing two independent models of diffusion to testing a simulation against a known physical law.
 
 ## Lab files
 
 | Study | Report | Python | Quarto |
 | --- | --- | --- | --- |
+| 1 · Free fall with linear drag | [PDF](lab1.pdf) | In Quarto | [lab1.qmd](lab1.qmd) |
+| 2 · Projectile motion | [PDF](lab2.pdf) | [projectile.py](projectile.py) | [projectile.qmd](projectile.qmd) |
+| 3 · Baseball, wind and regression | [PDF](lab3.pdf) | In Quarto | [lab3.qmd](lab3.qmd) · [Figures](lab3_figures.zip) |
+| 4 · Oscillations and resonance | [PDF with code](lab4.pdf) | In report | — |
+| 5 · Physical pendulum and Fourier analysis | [PDF](lab5.pdf) | [lab5.py](lab5.py) | [lab5.qmd](lab5.qmd) |
 | 6 · Planetary motion | [PDF](Lab6_Planetary_Motion.pdf) | [lab6.py](lab6.py) | [lab6.qmd](lab6.qmd) |
 | 7 · Electric potential and fields | [PDF](lab7.pdf) | [lab7.py](lab7.py) | [lab7.qmd](lab7.qmd) |
-| 8 · Magnetic fields | [PDF with code appendix](lab8.pdf) | In report | — |
+| 8 · Magnetic fields | [PDF](lab8.pdf) | [Solver](biot_savart.py) · [Tests](test_biot_savart.py) · [Report builder](build_lab8_report.py) | — |
 | 9 · Diffusion by random walk | [PDF](lab9.pdf) | [lab9.py](lab9.py) | [lab9.qmd](lab9.qmd) |
 
-The Lab 6 Quarto source still has a placeholder in its conclusions section. Lab 8 includes its program in the PDF appendix.
+## Reproducing the calculations
 
-### Running the studies
+Use **a separate working directory for each lab**. Several scripts write files with the same names, including `results.md` and `code.md`. Keep the script and Quarto source for each study together. For PDF output, install Quarto and LaTeX and run the Python step before rendering.
 
-Copy each Python script and its matching Quarto file into **a separate working directory per lab**. Several scripts create files named `results.md` and `code.md`, so running them together can overwrite earlier outputs. Run the Python step first, then render the report with Quarto and a LaTeX installation.
-
-| Lab | Python step | Report step |
+| Lab | Preparation or calculation | Render |
 | --- | --- | --- |
+| 1 | Python 3 Jupyter kernel with NumPy and IPython | `quarto render lab1.qmd --to pdf` |
+| 2 | `python projectile.py --backend pillow --extra-credit` | `quarto render projectile.qmd --to pdf` |
+| 3 | Extract [the four charts recovered from the PDF](lab3_figures.zip) beside the source, keeping the figures directory. | `quarto render lab3.qmd --to pdf` |
+| 5 | `python lab5.py` | `quarto render lab5.qmd --to pdf` |
 | 6 | `python lab6.py --batch` | `quarto render lab6.qmd --to pdf` |
 | 7 | `python lab7.py --batch --backend auto` | `quarto render lab7.qmd --to pdf` |
 | 9 | `python lab9.py` | `quarto render lab9.qmd --to pdf` |
 
-All three scripts use NumPy. Labs 6 and 9 use CERN ROOT through PyROOT. Lab 7 uses Numba and supports ROOT or Matplotlib for plotting.
+The numerical scripts above use NumPy. Lab 2 supports Pillow or PyROOT, Lab 5 uses Matplotlib, and Labs 6 and 9 use CERN ROOT through PyROOT. Lab 7 uses Numba with ROOT or Matplotlib. The Lab 6 Quarto draft contains an unfinished conclusion.
+
+### Lab 8 reconstruction
+
+The solver and report builder were reconstructed from the two listings in the PDF appendix. The standalone solver uses the same vector cross product for all observation points and no longer calls the missing plotting helper. It requires Python 3.9 or later and the standard library.
+
+```bash
+python biot_savart.py --geometry loop
+python biot_savart.py --geometry straight
+python -m unittest -v test_biot_savart
+```
+
+All six numerical tests passed, including comparisons with the rounded values on page 9, analytical fields, current reversal and a rotation of the wire. The optional report builder requires NumPy and PyROOT. It passed a syntax check but its ROOT plots have not been regenerated here. The original Lab 8 Quarto source is unavailable.
+
+## From free fall to frequency spectra · Labs 1–5
+
+**Free fall and projectiles.** Lab 1 compares Euler integration with an analytical solution for linear drag. Lab 2 uses motion in a vacuum as a reference before adding quadratic drag and changing air density. These comparisons help separate numerical error from changes in the physical assumptions.
+
+**Baseball and regression.** Lab 3 varies wind and launch conditions, then fits polynomials to simulated ranges. The fitted curves summarize the simulation. Assessing how well they predict real baseball trajectories would require measured flights.
+
+**Oscillation and resonance.** Lab 4 compares Euler, Euler–Cromer and Runge–Kutta methods for oscillatory motion. Lab 5 examines a driven pendulum in the time and frequency domains. A test signal with known Fourier coefficients provides a check before interpreting the pendulum spectrum.
 
 ## Diffusion by random walk · Lab 9
 
