@@ -1,0 +1,442 @@
+---
+title: "Lab 2: Projectile Motion"
+author: "Adrian L King"
+subtitle: "PHYS 215 — Cannon shell trajectories"
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+  pdf:
+    toc: true
+    number-sections: true
+    documentclass: scrartcl
+    geometry: margin=0.8in
+    fontsize: 11pt
+    colorlinks: true
+    keep-tex: true
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
+---
+
+## Purpose and computational setup
+
+This report studies a cannon shell's trajectory with and without quadratic air resistance. Following the free-fall lab, we separate the physical equations, state representation, analytical reference, Euler update, ground-impact rule, and visualization. We ask how drag changes range and maximum height, how the launch angle affects each quantity, and how numerical results change as the time step shrinks.
+
+The shell starts at ground level with speed $v_0=700\,\mathrm{m/s}$. We use $g=9.8\,\mathrm{m/s^2}$ and $k=B_2/m=4\times10^{-5}\,\mathrm{m^{-1}}$ for constant-density drag. Horizontal position is $x$ and upward vertical position is $y$. The initial velocity components are $v_{x,0}=v_0\cos\theta$ and $v_{y,0}=v_0\sin\theta$. Gravity and mass are constant; wind and Earth's curvature are neglected.
+
+With $v=\sqrt{v_x^2+v_y^2}$, the final equations are
+
+$$
+\frac{dx}{dt}=v_x,\qquad \frac{dy}{dt}=v_y,\qquad
+\frac{dv_x}{dt}=-kvv_x,\qquad
+\frac{dv_y}{dt}=-g-kvv_y.
+$$
+
+Setting $k=0$ (no air resistance) gives the ideal case. Its analytical range and maximum height, for equal launch and landing elevations, are
+
+$$
+R(\theta)=\frac{v_0^2\sin(2\theta)}{g},\qquad
+H(\theta)=\frac{v_0^2\sin^2\theta}{2g}.
+$$
+
+
+## Physical model and sign convention
+
+The ground is $y=0$, with upward positive and positive $x$ in the launch direction. Unlike Lab 1, $g=9.8\ \mathrm{m\,s^{-2}}$ denotes the positive magnitude of gravity, so its vertical contribution is $-g$. Quadratic drag acts opposite the velocity:
+
+$$
+\mathbf{F}_D=-B_2|\mathbf{v}|\mathbf{v},\qquad k=\frac{B_2}{m}.
+$$
+
+Dividing Newton's law by mass gives the component equations above. This drag law differs from the linear law in the free-fall lab: the acceleration depends on speed as well as each velocity component. During descent, $v_y<0$, so the vertical drag term is upward.
+
+| Quantity | Symbol | Value |
+|:--|:--|--:|
+| Launch speed | $v_0$ | $700\ \mathrm{m/s}$ |
+| Gravity magnitude | $g$ | $9.8\ \mathrm{m/s^2}$ |
+| Drag coefficient divided by mass | $k$ | $4\times10^{-5}\ \mathrm{m^{-1}}$ |
+| Initial position | $(x_0,y_0)$ | $(0,0)\ \mathrm{m}$ |
+| Baseline time step | $\Delta t$ | $0.02\ \mathrm{s}$ |
+| Launch-angle sweep | $\theta$ | $0^\circ$ to $90^\circ$, every $1^\circ$ |
+
+## State-space representation
+
+As in the free-fall report, positions precede velocities:
+
+$$
+\mathbf{s}=\begin{bmatrix}x\\y\\v_x\\v_y\end{bmatrix},\qquad
+\dot{\mathbf{s}}=f(t,\mathbf{s})=
+\begin{bmatrix}v_x\\v_y\\-k\sqrt{v_x^2+v_y^2}\,v_x\\-g-k\sqrt{v_x^2+v_y^2}\,v_y\end{bmatrix}.
+$$
+
+The function `derivatives(t, state, params)` defines this physical law. The independent `euler_step()` function advances the state, and `simulate()` initializes a chosen angle and detects landing.
+
+## Analytical solution without drag
+
+Setting $k=0$ makes horizontal velocity constant and vertical acceleration constant. Integrating and applying the ground-level initial conditions gives
+
+$$
+\begin{aligned}
+v_x(t)&=v_0\cos\theta,&v_y(t)&=v_0\sin\theta-gt,\\
+x(t)&=v_0\cos\theta\,t,&y(t)&=v_0\sin\theta\,t-\tfrac12gt^2.
+\end{aligned}
+$$
+
+For $\theta>0$, the positive root of $y(t)=0$ is $t_f=2v_0\sin\theta/g$. Substitution in $x(t)$ gives $R=v_0^2\sin(2\theta)/g$. At the apex, $v_y=0$, giving $t_H=v_0\sin\theta/g$ and $H=v_0^2\sin^2\theta/(2g)$. Thus the ideal maximum range is $50\ \mathrm{km}$ at $45^\circ$, and the ideal maximum height is $25\ \mathrm{km}$ at $90^\circ$. These expressions provide a reference for the numerical solver; the coupled quadratic-drag model is computed numerically.
+
+
+## Euler integration
+
+We use Euler method with $\Delta t=0.02\,\mathrm{s}$. Every update uses the position and velocity from the beginning of the step:
+
+$$
+\begin{aligned}
+x_{n+1}&=x_n+v_{x,n}\Delta t,&
+y_{n+1}&=y_n+v_{y,n}\Delta t,\\
+v_{x,n+1}&=v_{x,n}-kv_n v_{x,n}\Delta t,&
+v_{y,n+1}&=v_{y,n}-(g+kv_n v_{y,n})\Delta t.
+\end{aligned}
+$$
+
+The calculation stops at the first step below ground. We estimate the range at $y=0$ by linear interpolation between the last position above ground and the first position below it. Maximum height is the largest sampled height. We scan launch angles from 0° to 90° in 1° increments; reported optimum angles therefore have 1° resolution. A horizontal launch from ground level has zero flight time and range in this model.
+
+
+### First step by hand
+
+At $45^\circ$, $v_{x,0}=v_{y,0}=700/\sqrt{2}=494.9747\ \mathrm{m/s}$ and $v=700\ \mathrm{m/s}$. With constant-density drag,
+
+$$
+a_{x,0}=-13.8593\ \mathrm{m/s^2},\qquad a_{y,0}=-23.6593\ \mathrm{m/s^2}.
+$$
+
+For $\Delta t=0.02\ \mathrm{s}$, the first Euler state is
+
+$$
+\mathbf{s}_1=\begin{bmatrix}9.8995\ \mathrm{m}\\9.8995\ \mathrm{m}\\494.6976\ \mathrm{m/s}\\494.5016\ \mathrm{m/s}\end{bmatrix}.
+$$
+
+All four updates use the old state. Euler's accumulated error is generally first order in $\Delta t$; the convergence table below checks this against the no-drag analytical solution.
+
+## Ground impact
+
+The first step with $y_{n+1}<0$ brackets landing. Define $f=y_n/(y_n-y_{n+1})$. The interpolated impact time and range are $t_f=t_n+f\Delta t$ and $R=x_n+f(x_{n+1}-x_n)$. This refines the grid crossing used in Lab 1. It does not remove the accumulated Euler error. Maximum height is the largest sampled value, so its apex can fall between time samples.
+
+
+## Results
+
+### Without air resistance
+
+![Trajectories without air resistance for the six launch angles in Figure 2.4.](figures/vacuum_trajectories.png){width=85%}
+
+![Range without air resistance. The Euler and analytical curves nearly coincide.](figures/vacuum_range.png){width=85%}
+
+![Maximum height without air resistance, compared with the analytical prediction.](figures/vacuum_height.png){width=85%}
+
+### With constant-density air resistance
+
+![Trajectories with quadratic drag, shown on the same distance and height scales as the ideal case.](figures/drag_trajectories.png){width=85%}
+
+![Range with quadratic drag. The greatest sampled range occurs at 39°.](figures/drag_range.png){width=85%}
+
+![Maximum height with quadratic drag.](figures/drag_height.png){width=85%}
+
+| Model | Angle of greatest range | Greatest range (km) | Height at 90° (km) |
+|:--|--:|--:|--:|
+| No drag, Euler | 45° | 50.010 | 25.007 |
+| No drag, analytical | 45° | 50.000 | 25.000 |
+| Constant-density drag, Euler | 39° | 22.070 | 13.735 |
+
+### Accuracy check
+
+At a launch angle of 45°, reducing the step gives the following results. Errors are measured against the analytical solution.
+
+| $\Delta t$ (s) | Ideal range error (m) | Ideal height error (m) | Drag range (km) | Drag height (km) |
+|--:|--:|--:|--:|--:|
+| 0.10 | 49.491 | 24.752 | 21.704825 | 7.463290 |
+| 0.05 | 24.746 | 12.376 | 21.702317 | 7.456812 |
+| 0.02 | 9.899 | 4.950 | 21.700804 | 7.452926 |
+| 0.01 | 4.950 | 2.475 | 21.700298 | 7.451631 |
+
+The ideal errors approximately halve when the step halves, consistent with first-order Euler integration. At 45°, changing the baseline step from 0.02 s to 0.01 s changes the drag range by about 0.506 m and height by 1.295 m. This check supports the reported precision at that angle; the exact optimum between sampled angles remains unresolved.
+
+## Discussion and conclusion
+
+Without resistance, trajectories are parabolas and complementary angles have equal ranges. The analytical range is greatest at 45°, while maximum height increases to its greatest value at 90°. The curves reproduce these expectations, with small errors from Euler steps.
+
+Drag lowers both range and maximum height. The drag trajectories are not symmetric: horizontal velocity decreases, so descent is steeper than ascent. The range optimum shifts below 45° because higher trajectories spend more time losing horizontal velocity. Here the best sampled angle is 39°, and the greatest range is about 56% smaller than the ideal maximum.
+
+The trajectory arrays reproduce the main features of Figure 2.4: ideal trajectories extend to roughly 50 km, while drag reduces them to about 20 km and lowers their peaks. 
+
+## Optional extra credit: adiabatic air density
+
+For Problem 2.7 we replace $k$ by $k\rho(y)/\rho_0$, where
+
+$$
+\frac{\rho(y)}{\rho_0}=\left(1-\frac{ay}{T_0}\right)^\alpha,
+\qquad a=6.5\times10^{-3}\,\mathrm{K/m},\quad
+\alpha=2.5,\quad T_0=300\,\mathrm{K}.
+$$
+
+The chosen $T_0$ affects the correction. The formula is an atmospheric approximation. Higher trajectories extrapolate it. 
+
+![Trajectories with the adiabatic density correction. Compare with the constant-density array above, which uses identical axes.](figures/adiabatic_trajectories.png){width=85%}
+
+The corrected maximum sampled range is 24.519 km at 44°, about 11.1% above the constant-density maximum. At 90°, maximum height increases from 13.735 km to 15.326 km. Lower air density reduces drag, increasing range and height and moving the best angle closer to 45°. See Figure 2.5
+
+## Visualization and computational setup
+
+All seven drawings above are embedded from PNG files in the accompanying `figures/` folder. These static images render in both HTML and PDF without an interactive ROOT window or a Python kernel. The source appendix below follows the free-fall lab's NumPy state-array organization and contains the full calculation and plotting program.
+
+Save the appendix as `projectile.py` to regenerate the results. NumPy is required for calculations. The default plotting backend requires PyROOT and exports both PNG and vector PDF figures in batch mode. The portable Pillow backend requires Pillow and exports PNG files using the same numerical data. The bundled drawings were generated with that portable backend.
+
+```console
+python projectile.py --backend pillow --extra-credit
+quarto render projectile.qmd --to pdf
+```
+
+Keep `projectile.qmd` beside the `figures/` folder. PDF rendering requires Quarto and a TeX installation. The source listing is printed for submission; rendering the report uses the saved figures and does not execute the listing.
+
+## Complete Python code
+
+```python
+"""Lab 2: textbook forward Euler model. Run with --backend root for ROOT plots.
+
+The optional pillow backend produces portable preview figures without PyROOT.
+All physical calculations are identical for both plotting backends.
+"""
+from pathlib import Path
+import argparse
+import csv
+import json
+import math
+import numpy as np
+
+G = 9.8
+V0 = 700.0
+K = 4e-5  # B2/m, in inverse metres (already divided by mass)
+DT = 0.02
+T0 = 300.0  # K; chosen sea-level temperature for optional extra credit
+LAPSE = 6.5e-3
+ALPHA = 2.5
+ANGLES = (30, 35, 40, 45, 50, 55)
+
+
+# Physical parameters and initial conditions (SI units)
+params = {"g": G, "k": K, "T0": T0, "lapse": LAPSE, "alpha": ALPHA}
+initial_position = np.array([0.0, 0.0], dtype=np.float64)
+initial_velocity = V0
+dt = DT
+t_max = 300.0
+
+
+def density_ratio(y, params=params):
+    base = 1.0 - params["lapse"] * max(y, 0.0) / params["T0"]
+    if base <= 0:
+        raise ValueError("Altitude outside the adiabatic model domain")
+    return base ** params["alpha"]
+
+
+# State-space representation: [x, y, vx, vy]
+def derivatives(t, state, params):
+    position_x, position_y, velocity_x, velocity_y = state
+    g, k = params["g"], params["k"]
+    speed = np.hypot(velocity_x, velocity_y)
+    if params["model"] == "vacuum":
+        k = 0.0
+    elif params["model"] == "adiabatic":
+        k *= density_ratio(position_y, params)
+    dx_dt = velocity_x
+    dy_dt = velocity_y
+    dvx_dt = -k * speed * velocity_x
+    dvy_dt = -g - k * speed * velocity_y
+    return np.array([dx_dt, dy_dt, dvx_dt, dvy_dt], dtype=np.float64)
+
+
+# Analytical solution without air resistance
+# Quadratic drag is evaluated numerically, not with the linear-drag solution.
+def analytical_range(angle):
+    theta = np.radians(angle)
+    return initial_velocity**2 * np.sin(2 * theta) / params["g"]
+
+
+def analytical_height(angle):
+    theta = np.radians(angle)
+    return initial_velocity**2 * np.sin(theta)**2 / (2 * params["g"])
+
+
+def exact(angle):
+    return analytical_range(angle), analytical_height(angle)
+
+
+# Euler integration: all components use the old state
+
+def euler_step(t, state, dt, params):
+    return state + dt * derivatives(t, state, params)
+
+
+def simulate(angle, model="vacuum", dt=DT, step=euler_step):
+    """Return (t, x, y, vx, vy) samples, range, and maximum sampled height."""
+    if not np.isfinite(angle) or not 0 <= angle <= 90:
+        raise ValueError("Require 0 <= angle <= 90")
+    if not np.isfinite(dt) or dt <= 0:
+        raise ValueError("Require a finite positive time step")
+    if model not in ("vacuum", "drag", "adiabatic"):
+        raise ValueError("Unknown physical model")
+    theta = np.radians(angle)
+    initial_state = np.array([
+        *initial_position,
+        initial_velocity * np.cos(theta),
+        initial_velocity * np.sin(theta)], dtype=np.float64)
+    run_params = {**params, "model": model}
+    time = [0.0]
+    state = [initial_state]
+    if angle == 0:
+        return np.column_stack((time, state)), 0.0, 0.0
+    height = 0.0
+    for i in range(1, math.ceil(t_max / dt) + 1):
+        next_state = step(time[-1], state[-1], dt, run_params)
+        height = max(height, next_state[1])
+        # Ground impact: retain the original interpolation to y = 0.
+        if next_state[1] < 0:
+            fraction = state[-1][1] / (state[-1][1] - next_state[1])
+            impact_state = state[-1] + fraction * (next_state - state[-1])
+            impact_state[1] = 0.0
+            time.append(time[-1] + fraction * dt)
+            state.append(impact_state)
+            points = np.column_stack((time, state))
+            return points, points[-1, 1], height
+        time.append(time[-1] + dt)
+        state.append(next_state)
+    raise RuntimeError("Projectile did not land before 300 seconds")
+
+
+COLORS = ['#0072B2', '#D55E00', '#009E73', '#CC79A7', '#E69F00', '#555555']
+
+
+def plot(out, name, title, xlabel, ylabel, series, limits, backend):
+    """Series contain label, x samples, y samples. Distances plotted in km."""
+    xmax, ymax = limits
+    if backend == 'root':
+        import ROOT
+        ROOT.gROOT.SetBatch(True)
+        ROOT.gStyle.SetOptStat(0)
+        canvas = ROOT.TCanvas(name, title, 1100, 720)
+        canvas.SetLeftMargin(.12)
+        canvas.SetBottomMargin(.12)
+        canvas.SetGrid()
+        frame = canvas.DrawFrame(0, 0, xmax, ymax)
+        frame.SetTitle(f'{title};{xlabel};{ylabel}')
+        legend = ROOT.TLegend(.66, .65, .89, .88)
+        legend.SetBorderSize(0)
+        legend.SetFillStyle(0)
+        keep = [frame, legend]
+        for i, (label, xs, ys) in enumerate(series):
+            xs = np.ascontiguousarray(xs, dtype=np.float64)
+            ys = np.ascontiguousarray(ys, dtype=np.float64)
+            graph = ROOT.TGraph(len(xs), xs, ys)
+            graph.SetLineColor(ROOT.TColor.GetColor(COLORS[i % len(COLORS)]))
+            graph.SetLineWidth(2)
+            graph.Draw('L SAME')
+            legend.AddEntry(graph, label, 'l')
+            keep.extend([xs, ys, graph])
+        legend.Draw()
+        canvas.SaveAs(str(out / f'{name}.png'))
+        canvas.SaveAs(str(out / f'{name}.pdf'))
+        canvas.Close()
+        return
+    from PIL import Image, ImageDraw, ImageFont
+    image = Image.new('RGB', (1650, 1080), 'white')
+    draw = ImageDraw.Draw(image)
+    fontpath = Path('C:/Windows/Fonts/arial.ttf')
+    font = ImageFont.truetype(str(fontpath), 26) if fontpath.exists() else ImageFont.load_default()
+    big = ImageFont.truetype(str(fontpath), 34) if fontpath.exists() else font
+    left, top, right, bottom = 145, 100, 1570, 950
+    def coord(x, y):
+        return left + x / xmax * (right-left), bottom - y / ymax * (bottom-top)
+    for i in range(6):
+        x = xmax * i / 5
+        y = ymax * i / 5
+        xx, yy = coord(x, y)
+        draw.line((xx, top, xx, bottom), fill='#dddddd', width=2)
+        draw.line((left, yy, right, yy), fill='#dddddd', width=2)
+        draw.text((xx, bottom+18), f'{x:g}', font=font, fill='black', anchor='mt')
+        draw.text((left-18, yy), f'{y:g}', font=font, fill='black', anchor='rm')
+    draw.rectangle((left, top, right, bottom), outline='black', width=3)
+    draw.text((825, 30), title, font=big, fill='black', anchor='mt')
+    draw.text((825, 1020), xlabel, font=font, fill='black', anchor='mt')
+    draw.text((left, 68), ylabel, font=font, fill='black')
+    for i, (label, xs, ys) in enumerate(series):
+        color = COLORS[i % len(COLORS)]
+        xy = [coord(x, y) for x, y in zip(xs, ys)]
+        if len(xy) > 1:
+            draw.line(xy, fill=color, width=4)
+        ly = 130 + 38*i
+        draw.rectangle((1150, ly-3, 1550, ly+30), fill='white')
+        draw.line((1160, ly+13, 1210, ly+13), fill=color, width=4)
+        draw.text((1225, ly), label, font=font, fill='black')
+    image.save(out / f'{name}.png')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--backend', choices=['root', 'pillow'], default='root')
+    parser.add_argument('--extra-credit', action='store_true')
+    args = parser.parse_args()
+    if args.backend == 'root':
+        try:
+            import ROOT
+        except ImportError as exc:
+            raise SystemExit('PyROOT is required. Use --backend pillow only for portable previews.') from exc
+    base = Path(__file__).resolve().parent
+    figures = base / 'figures'
+    figures.mkdir(exist_ok=True)
+    models = ['vacuum', 'drag'] + (['adiabatic'] if args.extra_credit else [])
+    summary = {'backend': args.backend, 'dt_s': DT, 'models': {}, 'convergence': []}
+    for model in models:
+        label = {'vacuum': 'No air resistance', 'drag': 'Constant-density drag',
+                 'adiabatic': 'Adiabatic atmosphere'}[model]
+        trajectories = []
+        for angle in ANGLES:
+            points, _, _ = simulate(angle, model)
+            trajectories.append((f'{angle} degrees', [p[1]/1000 for p in points],
+                                  [p[2]/1000 for p in points]))
+        plot(figures, f'{model}_trajectories', label, 'Horizontal distance (km)',
+             'Height (km)', trajectories, (60, 20), args.backend)
+        sweep = [(angle, *simulate(angle, model)[1:]) for angle in range(91)]
+        for quantity, index, ymax in [('range', 1, 60), ('height', 2, 30)]:
+            lines = [('Euler', [s[0] for s in sweep], [s[index]/1000 for s in sweep])]
+            if model == 'vacuum':
+                lines.append(('Analytical', list(range(91)),
+                              [exact(a)[index-1]/1000 for a in range(91)]))
+            plot(figures, f'{model}_{quantity}', f'{label}: {quantity} vs launch angle',
+                 'Launch angle (degrees)', f'{quantity.capitalize()} (km)', lines,
+                 (90, ymax), args.backend)
+        optimum = max(sweep, key=lambda row: row[1])
+        summary['models'][model] = {'optimal_angle_deg': optimum[0],
+                                   'maximum_range_km': optimum[1]/1000,
+                                   'height_at_90_km': sweep[-1][2]/1000}
+        with (base / f'{model}_angle_sweep.csv').open('w', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(['angle_deg', 'range_m', 'maximum_height_m'])
+            writer.writerows(sweep)
+    for dt in (.1, .05, .02, .01):
+        _, rv, hv = simulate(45, 'vacuum', dt)
+        _, rd, hd = simulate(45, 'drag', dt)
+        er, eh = exact(45)
+        summary['convergence'].append({'dt_s': dt, 'vacuum_range_error_m': rv-er,
+                                       'vacuum_height_error_m': hv-eh,
+                                       'drag_range_km': rd/1000, 'drag_height_km': hd/1000})
+    with (base / 'results.json').open('w') as stream:
+        json.dump(summary, stream, indent=2)
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == '__main__':
+    main()
+
+```
+
+

@@ -1,0 +1,172 @@
+---
+title: "Lab 5: Physical Pendulum and Fourier Transform"
+author: "Adrian L King"
+subtitle: "PHYS 215 - Euler-Cromer, sensitivity, and power spectra"
+format:
+  pdf:
+    toc: true
+    number-sections: true
+    documentclass: scrartcl
+    geometry: margin=0.8in
+    fontsize: 11pt
+    colorlinks: true
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+---
+
+## Purpose and computational setup
+
+This lab follows the free-fall and projectile report structure: physical model, state representation, numerical update, validation, figures, and interpretation. We use Euler-Cromer to solve a nonlinear damped, driven pendulum, compare nearby initial states, and calculate real Fourier coefficients with explicit trapezoidal integration. A periodic test establishes the transform's normalization before it is applied to the pendulum. The optional square-wave reconstruction is included.
+
+The separate program `lab5.py` generates every figure, the coefficient CSV files, numerical results, and the code appendix. From this directory run:
+
+```bash
+python lab5.py
+quarto render lab5.qmd --to pdf
+```
+
+Python requires NumPy and Matplotlib; Quarto requires a PDF-capable TeX installation. Figures are saved with Matplotlib for a portable, unattended run. The report includes computed results rather than interactive prompts. Supporting files `figures/`, `results.md`, and `code.md` must remain beside this Quarto file; rerunning Python regenerates them.
+
+**Submission interpretation.** The assignment screenshot says to include prerequisite pendulum plots but not its supplied code; its final submission instruction requests one PDF containing the report and code. We follow the final instruction by including the complete independent Python implementation as an appendix, while also providing it separately. This explicitly resolves the conflict in favor of the final submission instruction.
+
+## Physical model and sign convention
+
+The angle $\theta$ is measured from the downward equilibrium and $\omega=\dot\theta$. The assigned equation is
+
+$$
+\dot\theta=\omega,\qquad
+\dot\omega=-\frac{g}{l}\sin\theta-q\omega+F_D\sin(\Omega_Dt).
+$$
+
+Here $g/l$ is the effective restoring coefficient. For a general rigid physical pendulum it is replaced by $mgd/I$; the assigned equation uses the effective simple-pendulum form. Damping opposes angular velocity and the external torque is represented as angular acceleration. We retain $\sin\theta$ rather than linearizing the integration.
+
+| Quantity | Value |
+|:--|:--|
+| Restoring coefficient $g/l$ | $9.8\ \mathrm{s^{-2}}$ |
+| Damping $q$ | $0.5\ \mathrm{s^{-1}}$ |
+| Drive angular frequency $\Omega_D$ | $2/3\ \mathrm{rad\,s^{-1}}$ |
+| Drive amplitudes $F_D$ | $0,\ 0.5,\ 1.2\ \mathrm{rad\,s^{-2}}$ |
+| Initial state | $\theta(0)=0.2\ \mathrm{rad},\ \omega(0)=0$ |
+| Euler-Cromer step | $\Delta t=0.04\ \mathrm{s}$ |
+| Simulation interval | $0\leq t\leq400\ \mathrm{s}$ |
+| Perturbed initial angle | $0.200001\ \mathrm{rad}$ |
+| Fourier analysis interval | $200\leq t\leq400\ \mathrm{s}$ |
+
+The screenshot prints its restoring parameter ambiguously as $g=l=9.8$; the continued task specifies $g/l=9.8$, which is the value used here. This matters: the commonly illustrated chaotic examples often use an effective restoring coefficient of 1. Substituting that value would change this experiment. No such substitution is made.
+
+## State representation and Euler-Cromer update
+
+Store time, angle, and angular velocity in arrays. At each step evaluate acceleration using the old state and old time, then update angular velocity before angle:
+
+$$
+\omega_{n+1}=\omega_n+\Delta t[-9.8\sin\theta_n-0.5\omega_n+F_D\sin(2t_n/3)],
+\qquad \theta_{n+1}=\theta_n+\Delta t\,\omega_{n+1}.
+$$
+
+Angles remain unwrapped in storage. Artificial jumps at $\pm\pi$ can contaminate a Fourier spectrum. These requested runs remain small enough that wrapping would not change their plotted trajectories.
+
+The undamped linearized Euler-Cromer stability condition is $\Delta t\sqrt{g/l}<2$; here the left side is about 0.125. This is a useful baseline check, not a general nonlinear stability proof. Numerical convergence is checked separately by halving the time step twice.
+
+## Pendulum trajectories and sensitivity
+
+![Angle histories and phase-space trajectories. The first 60 seconds show transient decay and the eventual small forced oscillations.](figures/motion.png){width=95%}
+
+With no drive, damping removes energy and the pendulum approaches rest. The two driven runs settle into small oscillations at the drive frequency. Linear response predicts the steady amplitude
+
+$$
+A\simeq\frac{F_D}{\sqrt{(9.8-\Omega_D^2)^2+(q\Omega_D)^2}},
+$$
+
+giving about 0.0534 rad and 0.1282 rad for $F_D=0.5$ and 1.2. These small amplitudes explain why the nonlinear correction is modest and why the runs are regular. Phase-space curves spiral toward a forced closed orbit, or toward the origin when the drive vanishes.
+
+For initial-condition sensitivity we use a separation in scaled phase space,
+
+$$
+d(t)=\sqrt{[\theta'(t)-\theta(t)]^2+
+\left[\frac{\omega'(t)-\omega(t)}{\sqrt{9.8}}\right]^2}.
+$$
+
+Using both state coordinates avoids interpreting zero crossings of the angle difference as exact agreement. A least-squares line through $\ln d$ on $2\leq t\leq40$ s provides a qualitative finite-time rate. Values below $10^{-13}$ are excluded from the fit.
+
+![Separation of trajectories initially differing by one microradian. Left: long-time decay and the floating-point floor. Right: the early interval used for a qualitative slope. Display clipping at 10^-17 is not physical separation data.](figures/sensitivity.png){width=95%}
+
+All three early slopes are negative and near $-q/2=-0.25\ \mathrm{s^{-1}}$, the decay envelope of a weakly damped linear oscillator. Thus these parameters show convergence of nearby states, not positive exponential growth. This finite-time fit is not a rigorous asymptotic Lyapunov exponent. Once differences reach roundoff, the slope is no longer meaningful. A periodically forced system considered in an extended autonomous phase space also has a neutral drive-phase direction; here both trajectories have the same drive phase, so that direction is excluded.
+
+## Hand-coded trapezoidal Fourier transform
+
+For a finite interval let $\tau=t-t_0$, $T=t_1-t_0$, and $f_k=k/T$. Our convention is
+
+$$
+y(\tau)\simeq c_0+\sum_{k=1}^{K}[a_k\cos(2\pi f_k\tau)+b_k\sin(2\pi f_k\tau)],
+$$
+$$
+c_0=\frac1T\int_0^T y\,d\tau,\quad
+a_k=\frac2T\int_0^T y\cos(2\pi f_k\tau)\,d\tau,\quad
+b_k=\frac2T\int_0^T y\sin(2\pi f_k\tau)\,d\tau.
+$$
+
+The constant $c_0$ is the mean. If the alternative notation $a_0/2$ is used, then $a_0=2c_0$. The lecture slides alternate constant-term notation, so this definition avoids a factor-of-two ambiguity.
+
+Every integral is evaluated by an explicit sum of adjacent trapezoids,
+
+$$
+\int h(t)\,dt\simeq\sum_{n=0}^{N-2}\frac{t_{n+1}-t_n}{2}(h_n+h_{n+1}).
+$$
+
+The program loops over frequencies and sums these trapezoids; it calls neither FFT nor a library quadrature function. It implements the lecture's endpoint-inclusive Fourier integration rather than the usual endpoint-exclusive FFT array convention. For periodic records whose endpoints agree, endpoint half weights combine into the usual periodic sample weight.
+
+Define $P_k=a_k^2+b_k^2$ as in the lecture. This is a squared amplitude spectrum, not a power spectral density per hertz. The mean is reported separately; the mean-square contribution of each resolved nonzero harmonic is $P_k/2$. For a periodic signal, Parseval's relation is $\langle y^2\rangle=c_0^2+\tfrac12\sum P_k$.
+
+### Analytical periodic test
+
+First test $y=\sin(2\pi t)$ on $[0,1]$: $b_1=1$ and all other coefficients vanish. A second test uses
+
+$$y(t)=1+2\sin(2\pi t)+0.5\cos(6\pi t).$$
+
+Expected values are $c_0=1$, $b_1=2$, $a_3=0.5$, $P_1=4$, and $P_3=0.25$, with all other coefficients zero to roundoff. The mean square is $1+4/2+0.25/2=3.125$. Both tests include 2001 endpoints and ten harmonics; assertions check normalization and the reconstructed waveform.
+
+![Periodic validation: original and reconstructed signal, sine/cosine coefficients, and squared amplitudes.](figures/test.png){width=95%}
+
+### Pendulum coefficients and power spectra
+
+For the pendulum use its actual times and angles on $[200,400]$ s. There are 5001 endpoint-inclusive samples, $T=200$ s, and frequency spacing $\Delta f=0.005$ Hz. Calculate 400 harmonics through 2 Hz; the displayed region is 0 to 1 Hz. All calculated coefficients are exported to the three `coefficients_F*.csv` files.
+
+![Real Fourier coefficients and squared amplitude spectra for the late-time pendulum. The dotted line marks the drive frequency, 0.1061 Hz. Each power panel has its own vertical scale.](figures/spectra.png){width=95%}
+
+The driven peaks lie at the nearest frequency bin, 0.105 Hz, to $f_D=\Omega_D/(2\pi)=0.106103$ Hz. A 200 s record contains about 21.22 drive cycles, so the endpoints do not exactly match. The rectangular observation interval spreads energy across neighboring bins (spectral leakage); weaker side bins do not alone establish chaos or nonlinear harmonics. The nonlinearity can generate harmonics, but leakage must be distinguished from them. No mean subtraction or taper is applied, so the displayed spectra correspond directly to the lecture's transform. Coefficients depend on the choice of time origin; $a_k^2+b_k^2$ is unchanged by rotating a fixed bin's sine/cosine phase convention.
+
+For $F_D=0$, the physical transient has almost vanished by 200 s. Its remaining spectrum has power near $10^{-49}$ rad$^2$; a relative maximum near the natural frequency is not evidence of sustained motion. The three independently scaled log plots must not be compared by apparent height alone. These regular late-time spectra do not reproduce a broad chaotic spectrum with the requested restoring coefficient.
+
+## Numerical verification and sampling
+
+{{< include results.md >}}
+
+The RMS differences in the last two table columns compare angles on shared sample times over the entire 400 s run and have units of radians. They fall by approximately a factor of two as the step is halved, consistent with first-order convergence. The $F_D=0$ peak is numerically tiny and has no practical physical significance. The drive-bin power is below the squared linear-response amplitude because the finite record leaks power into neighboring bins.
+
+At $\Delta t=0.04$ s, $f_s=25$ Hz and the Nyquist frequency is $f_N=12.5$ Hz, or $\Omega_N=\pi/\Delta t\simeq78.54$ rad/s. Both the drive at 0.1061 Hz and the small-angle natural frequency $\sqrt{9.8}/(2\pi)\simeq0.4982$ Hz are well below Nyquist. The transform's 2 Hz cutoff is an analysis choice, not the Nyquist limit. Exactly at Nyquist, sine and cosine degrees of freedom are degenerate, requiring special normalization; that bin is not used here.
+
+Aliasing maps frequencies separated by integer multiples of $f_s$ to indistinguishable samples. The program explicitly verifies that a 20 Hz cosine sampled at 25 Hz equals a 5 Hz cosine at the same times, within roundoff. A finer time step raises Nyquist and improves integration accuracy; a longer record improves frequency resolution. Merely zero-padding would not add resolving power. Before downsampling measured or simulated data, filter frequencies above the new Nyquist limit. Nonlinear signals may contain higher harmonics even when the fundamental is safe. A broad spectrum can also come from leakage, transients, noise, wrapping, or undersampling; it is not by itself proof of chaos.
+
+## Extra credit: square-wave reconstruction
+
+Use a unit square wave of period 1 s, with value zero at its discontinuities. Its exact mean and cosine coefficients vanish; $b_k=4/(\pi k)$ for odd $k$ and zero for even $k$. The same trapezoidal transform is applied on a 4001-point grid, and the signal is reconstructed with harmonic orders through $K=10,30,50$.
+
+![Square-wave reconstructions. Increasing the cutoff sharpens transitions while retaining Gibbs overshoot near each discontinuity.](figures/square.png){width=95%}
+
+The reported RMS errors decrease as the cutoff increases. Convergence is good away from the jumps, but the Gibbs overshoot persists at about 9% of the jump height while narrowing in width. At a discontinuity the Fourier series approaches the midpoint of the limits. Finite sampling and finite harmonic order both limit reconstruction; adding harmonics above Nyquist would not recover missing information.
+
+## Conclusions and source scope
+
+Euler-Cromer produces damped transients and regular forced oscillations for the exact requested parameters. Nearby initial states converge with a finite-time decay rate near $-0.25$ s$^{-1}$. The hand-coded trapezoidal transform reproduces known coefficients, resolves the driven pendulum frequency to its finite bin spacing, and reconstructs the optional square wave with decreasing RMS error. Sampling frequency, record length, transient removal, and normalization are essential to interpreting the power spectra.
+
+Sources used: the uploaded *Computational Physics_w9.2 (1).pdf*, PHYS 215 Week 9 Lecture 2, especially slides 11-20; the uploaded Canvas Lab 5 screenshot; and the accessible earlier `free_fall_linear_drag.qmd` and Lab 2 `projectile.qmd` for structure. The screenshot assigns textbook sections 3.3-3.5, 3.8, and Appendix C, and references figures 3.6-3.8 and 3.26-3.27. The earlier textbook photographs were not available in this task's retrieved attachments. Consequently, the aliasing and spectrum discussion is derived from the sampling equations above, and no exact visual reproduction of those unseen textbook figures is claimed.
+
+\newpage
+
+## Appendix: complete Python program
+
+This is the same code supplied separately as `lab5.py`. Run it before rendering the report to regenerate results, figures, and this appendix.
+
+{{< include code.md >}}

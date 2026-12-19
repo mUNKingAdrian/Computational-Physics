@@ -1,0 +1,560 @@
+---
+title: "Lab 3: Baseball Range, Wind, and Polynomial Regression"
+author: "Adrian King"
+subtitle: "Baseball flight with quadratic drag"
+format:
+  pdf:
+    toc: true
+    number-sections: true
+    documentclass: scrartcl
+    geometry: margin=0.8in
+    fontsize: 11pt
+    colorlinks: true
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
+jupyter: python3
+execute:
+  warning: false
+---
+
+## Purpose
+
+This lab models a batted baseball launched at $110\ \mathrm{mph}$ and asks four questions.
+
+1. How well does the Euler simulation reproduce the analytical no-drag range?
+2. How does quadratic air resistance change the range and the best launch angle?
+3. How do a headwind and a tailwind move the best launch angle?
+4. For a fixed launch angle and fixed drag, how does range depend on initial speed, and which polynomial regression describes that relationship best?
+
+
+## Physical model
+
+Horizontal position is $x$ and upward position is $y$. With air velocity $(w,0)$, the velocity of the ball relative to the air is $\mathbf{r}=(v_x-w,\,v_y)$ and $s=|\mathbf{r}|$. The equations of motion are
+
+$$
+\dot x=v_x,\qquad \dot y=v_y,\qquad
+\dot v_x=-k\,\frac{\rho(y)}{\rho_0}\,s\,(v_x-w),\qquad
+\dot v_y=-g-k\,\frac{\rho(y)}{\rho_0}\,s\,v_y .
+$$
+
+Here $k=B_2/m$ is the drag constant and $w>0$ is a tailwind. Setting $k=0$ gives the no-drag case, whose analytical range is $R=v_0^2\sin(2\theta)/g$.
+
+The air density falls with height using the adiabatic form {Extra Credit from lab 1}
+
+$$
+\frac{\rho(y)}{\rho_0}=\left(1-\frac{a\,y}{T_0}\right)^{\alpha},\qquad a=6.5\times10^{-3}\ \mathrm{K/m},\quad \alpha=2.5,\quad T_0=300\ \mathrm{K}.
+$$
+
+The drag constant comes from a speed-dependent form that is evaluated once, at the reference launch speed:
+
+$$
+k(v)=0.0039+\frac{0.0058}{1+e^{(v-v_d)/\delta}},\qquad v_d=35\ \mathrm{m/s},\quad \delta=5\ \mathrm{m/s}.
+$$
+
+![Drag coefficient $k(v)$ versus velocity, with the reference launch speed marked.](figures/lab3_drag_coefficient.png){width=85%}
+
+At $v_0=110\ \mathrm{mph}=49.2\ \mathrm{m/s}$ this gives $k\approx 4.22\times10^{-3}\ \mathrm{m^{-1}}$. This single value is then held fixed. That is what "constant drag" means in the regression section.
+
+| Quantity | Value |
+|:--|--:|
+| Launch speed $v_0$ | $110\ \mathrm{mph}$ ($49.17\ \mathrm{m/s}$) |
+| Gravity $g$ | $9.8\ \mathrm{m/s^2}$ |
+| Time step $\Delta t$ | $0.02\ \mathrm{s}$ |
+| Wind speeds | $-25$, $0$, $+25$ (passed to the code as $\mathrm{m/s}$) |
+| Launch angles | $0^\circ$ to $90^\circ$ |
+
+## Method
+
+The trajectory uses forward Euler: every update uses the position and velocity from the start of the step. The step that first goes below ground is replaced by a linear interpolation to $y=0$, and the interpolated $x$ is the range. The wind enters only through the drag term, so it acts on the velocity relative to the air.
+
+
+### Validation against the analytical range
+
+Without drag, the simulated range should match $v_0^2\sin(2\theta)/g$. The difference measures the Euler error.
+
+| Angle (deg) | Simulated (m) | Analytical (m) | Error (m) |
+|--:|--:|--:|--:|
+| 0 | 0.98 | 0.00 | +0.98 |
+| 15 | 124.32 | 123.37 | +0.95 |
+| 30 | 214.54 | 213.69 | +0.85 |
+| 45 | 247.44 | 246.75 | +0.70 |
+| 60 | 214.18 | 213.69 | +0.49 |
+| 75 | 123.63 | 123.37 | +0.25 |
+| 90 | 0.00 | 0.00 | +0.00 |
+
+Euler's method is first order, so the error shrinks in proportion to $\Delta t$. For angles between $15^\circ$ and $75^\circ$ the overshoot stays below about 1 m on ranges of roughly 100 to 250 m. The $0^\circ$ row is an artifact. The true range is zero, but the ball takes one step before the landing check fires, so the interpolated range is just under 1 m. This is a numerical artifact, not physics.
+
+## Results
+
+### Trajectories
+
+
+![Figure 1. Trajectories with quadratic drag and adiabatic density, no wind, $v_0=110$ mph.](figures/lab3_trajectories.png){width=85%}
+
+The $0^\circ$ and $90^\circ$ launches appear as degenerate lines. The $0^\circ$ ball has no vertical velocity and the $90^\circ$ ball goes straight up and returns to the launch point. Among the other angles, the $45^\circ$ and $60^\circ$ paths are visibly asymmetric, with a steeper descent than ascent, which is the signature of drag.
+
+### Range versus launch angle with and without wind
+
+The range is scanned in $1^\circ$ steps for a headwind, no wind, and a tailwind. The no-drag range is included as a reference.
+
+
+![Figure 2. Range versus launch angle for a headwind, no wind, and a tailwind. The dashed curve is the no-drag case.](figures/lab3_range_vs_angle.png){width=85%}
+
+| Case | Best angle (deg) | Range (m) | Range vs vacuum |
+|:--|--:|--:|--:|
+| Headwind | 27 | 80.53 | 33% |
+| No wind | 41 | 144.61 | 58% |
+| Tailwind | 45 | 207.24 | 84% |
+| Vacuum | 45 | 247.44 | 100% |
+
+The scan gives these maxima:
+
+- **No drag.** The best angle is `{python} str(best["Vacuum"][0])`$^\circ$ with a range of `{python} f'{best["Vacuum"][1]:.1f}'` m, as theory predicts.
+- **Drag, no wind.** The best angle drops to `{python} str(best["No wind"][0])`$^\circ$ and the range falls to `{python} f'{best["No wind"][1]:.1f}'` m, about `{python} f'{best["No wind"][1] / best["Vacuum"][1]:.0%}'` of the vacuum range.
+- **Headwind.** The best angle falls to `{python} str(best["Headwind"][0])`$^\circ$ and the range to `{python} f'{best["Headwind"][1]:.1f}'` m.
+- **Tailwind.** The best angle rises to `{python} str(best["Tailwind"][0])`$^\circ$ with a range of `{python} f'{best["Tailwind"][1]:.1f}'` m.
+
+Drag removes a large share of the range because it acts along the entire path and grows with speed squared. It also penalizes high, steep paths: they spend more time in the air and reach higher speeds on the way down, so the best angle moves below $45^\circ$. A headwind increases the relative air speed on the way out, so drag grows and a flatter path, which spends less time in the wind, wins. A tailwind reduces the relative speed, so drag is weaker and the best angle returns toward $45^\circ$.
+
+The curves are flat near their peaks. A $\pm 3^\circ$ miss on the best angle costs only a few percent of the range, so the exact best angle is less important than staying near it. The tailwind peak sits at the same angle as the vacuum peak, but with a much smaller range.
+
+### Range versus initial speed at a fixed angle
+
+For each launch angle, the initial speed is swept from 30 to 180 mph in 10 mph steps. The drag constant is held at $k=$ `{python} f'{params["k"]:.6f}'` $\mathrm{m^{-1}}$ for every run, so the only thing that changes between rows is the speed. This produces one DataFrame of speed and range per angle.
+
+
+The adiabatic density factor is still applied here, so the drag is constant in the coefficient $k$ but still falls with altitude. Only the speed-dependent $k(v)$ is frozen.
+
+### Polynomial regression
+
+Each DataFrame is fitted with a `PolynomialFeatures` plus `LinearRegression` pipeline of degree 1, 2, and 3. Every model is scored by $R^2$ and RMSE on the training data. Because higher-degree models always fit the training data at least as well as lower-degree ones, a leave-one-out cross-validated RMSE is also computed as a check on overfitting. With 16 speeds per angle, each leave-one-out fit uses 15 points.
+
+
+| Angle (deg) | Degree | $R^2$ | RMSE (m) | LOO RMSE (m) |
+|--:|--:|--:|--:|--:|
+| 15 | 1 | 0.996061 | 3.481 | 4.202 |
+| 15 | 2 | 0.998985 | 1.767 | 2.556 |
+| 15 | 3 | 0.999978 | 0.262 | 0.490 |
+| 30 | 1 | 0.998967 | 2.300 | 2.745 |
+| 30 | 2 | 0.998974 | 2.293 | 3.339 |
+| 30 | 3 | 0.999923 | 0.627 | 1.180 |
+| 45 | 1 | 0.998120 | 3.078 | 3.625 |
+| 45 | 2 | 0.999092 | 2.138 | 3.129 |
+| 45 | 3 | 0.999890 | 0.745 | 1.406 |
+| 60 | 1 | 0.997133 | 3.107 | 3.661 |
+| 60 | 2 | 0.999113 | 1.727 | 2.532 |
+| 60 | 3 | 0.999871 | 0.658 | 1.243 |
+| 75 | 1 | 0.996836 | 1.901 | 2.240 |
+| 75 | 2 | 0.999034 | 1.050 | 1.537 |
+| 75 | 3 | 0.999864 | 0.394 | 0.744 |
+
+The $0^\circ$ and $90^\circ$ launches are left out of the table. At $90^\circ$ the true range is zero for every speed, so $R^2$ is meaningless and every RMSE is at machine precision. The $0^\circ$ "range" is the Euler artifact described above and is proportional to speed.
+
+### Best model for each angle
+
+The best model for each angle is the one with the lowest leave-one-out RMSE, which is the check that does not reward extra terms for free.
+
+| Angle (deg) | Degree | $R^2$ | RMSE (m) | LOO RMSE (m) |
+|--:|--:|--:|--:|--:|
+| 15 | 3 | 0.999978 | 0.262 | 0.490 |
+| 30 | 3 | 0.999923 | 0.627 | 1.180 |
+| 45 | 3 | 0.999890 | 0.745 | 1.406 |
+| 60 | 3 | 0.999871 | 0.658 | 1.243 |
+| 75 | 3 | 0.999864 | 0.394 | 0.744 |
+
+- **15°**, degree 3: `R(v) = -4.238 + 1.8811e-01*v^1 + 8.8991e-03*v^2 - 2.3212e-05*v^3`
+- **30°**, degree 3: `R(v) = -14.555 + 7.1485e-01*v^1 + 9.1312e-03*v^2 - 2.9294e-05*v^3`
+- **45°**, degree 3: `R(v) = -19.775 + 1.0052e+00*v^1 + 7.2143e-03*v^2 - 2.6622e-05*v^3`
+- **60°**, degree 3: `R(v) = -18.025 + 9.2275e-01*v^1 + 5.3164e-03*v^2 - 2.1216e-05*v^3`
+- **75°**, degree 3: `R(v) = -10.449 + 5.2962e-01*v^1 + 3.2332e-03*v^2 - 1.2926e-05*v^3`
+
+Here $R$ is in meters and $v$ is the launch speed in mph.
+
+
+![Figure 3. Simulated range (points) and best polynomial fit (lines) versus initial speed for each launch angle, with the drag constant fixed.](figures/lab3_range_vs_speed.png){width=85%}
+
+The best overall model, by $R^2$, is the degree-`{python} str(int(overall["poly_degree"]))` fit at `{python} str(int(overall["angle"]))`$^\circ$, with $R^2=$ `{python} f'{overall["r2_score"]:.6f}'` and an RMSE of `{python} f'{overall["rmse"]:.2f}'` m. Because the ranges at different angles are on different scales, this ranking says which curve is smoothest, not which angle is "best" to launch at. The per-angle table is the more useful result.
+
+$$
+R(v) = -4.238 + 1.8811\times 10^{-1}v + 8.8991\times 10^{-3}v^{2} - 2.3212\times 10^{-5}v^{3}.
+$$
+
+
+## Discussion
+
+**Drag changes the shape of the speed relation.** Without drag, range grows as $v_0^2$. With quadratic drag, a faster ball loses more speed to the air, so range grows more slowly than $v_0^2$ and the curve bends over. Every fitted degree-3 model has a positive $v^2$ term and a negative $v^3$ term, which is the signature of that saturating growth. A straight line (degree 1) already reaches $R^2>0.99$, but it leaves systematic residuals of 2 to 5 m. Adding the quadratic and cubic terms removes most of that bend.
+
+**Higher degree wins, and the check agrees.** The degree-3 model has the lowest training RMSE at every angle, as it must. The leave-one-out RMSE, which does not reward extra terms for free, picks degree 3 as well. That is evidence the cubic is capturing real curvature rather than noise. The data are deterministic simulation output with no measurement noise, so overfitting is much less of a concern than it would be for experimental data.
+
+**Extrapolation is not supported.** The fits cover 30 to 180 mph. A cubic polynomial has no physical reason to behave well outside that interval. Its negative cubic term would eventually drive the predicted range down, which does not happen in the real system.
+
+**Wind moves the optimum in the expected direction.** The best angle falls from `{python} str(best["No wind"][0])`$^\circ$ with no wind to `{python} str(best["Headwind"][0])`$^\circ$ in a headwind, and returns to `{python} str(best["Tailwind"][0])`$^\circ$ in a tailwind. This is the qualitative behavior seen in real baseball: a ball hit into the wind should be hit lower to carry farther, and one hit with the wind is less sensitive to angle.
+
+## Conclusion
+
+Drag cuts the range of a $110\ \mathrm{mph}$ baseball to roughly `{python} f'{best["No wind"][1] / best["Vacuum"][1]:.0%}'` of its vacuum value and moves the best launch angle from $45^\circ$ to `{python} str(best["No wind"][0])`$^\circ$. A headwind lowers the best angle to `{python} str(best["Headwind"][0])`$^\circ$ and a tailwind raises it to `{python} str(best["Tailwind"][0])`$^\circ$. For a fixed angle and fixed drag constant, a cubic polynomial in the initial speed describes the simulated range with $R^2>0.9998$ between $15^\circ$ and $75^\circ$, and it beats the linear and quadratic fits at every angle, including on leave-one-out error.
+
+\newpage
+
+## Code
+
+```{python}
+#| output: false
+#| label: setup
+import numpy as np
+import pandas as pd
+from pathlib import Path
+import ROOT
+
+ROOT.gROOT.SetBatch(True)
+ROOT.gStyle.SetOptStat(0)
+Path("figures").mkdir(exist_ok=True)
+
+G = 9.8
+V0 = 110.0 * 0.44704          # launch speed, m/s
+vdrag = 35.0                  # characteristic drag velocity, m/s
+delta = 5.0                   # width of the drag transition, m/s
+DT = 0.02
+T0 = 300.0
+LAPSE = 6.5e-3
+ALPHA = 2.5
+
+angles = [0, 15, 30, 45, 60, 75, 90]
+
+
+def wind_velocity(v):
+    """Speed-dependent drag constant k = B2/m."""
+    return .0039 + .0058 / (1 + np.exp((v - vdrag) / delta))
+
+
+params = {"g": G, "k": wind_velocity(V0), "T0": T0, "lapse": LAPSE, "alpha": ALPHA}
+initial_velocity = V0
+
+
+def density_ratio(y, params=params):
+    base = 1.0 - params["lapse"] * max(y, 0.0) / params["T0"]
+    if base <= 0:
+        raise ValueError("Altitude outside the adiabatic model domain")
+    return base ** params["alpha"]
+
+
+def analytical_range(angle):
+    theta = np.radians(angle)
+    return initial_velocity**2 * np.sin(2 * theta) / params["g"]
+
+
+def simulate(angle, wind=0.0, model="vacuum", dt=DT, v0=None, initial_speed=None,
+             k=None, drag_coefficient=None):
+    """Return x, y arrays for a launch angle (deg) and wind speed (m/s, + = tailwind)."""
+    if initial_speed is not None:
+        v0 = initial_speed
+    if v0 is None:
+        v0 = V0
+    theta = np.radians(angle)
+    x, y = 0.0, 0.0
+    vx, vy = v0 * np.cos(theta), v0 * np.sin(theta)
+    xs, ys = [x], [y]
+
+    if drag_coefficient is not None:
+        k_base = drag_coefficient
+    elif k is not None:
+        k_base = k
+    else:
+        k_base = params["k"]
+
+    while True:
+        # Drag depends on velocity relative to the air.
+        rx, ry = vx - wind, vy
+        speed = np.hypot(rx, ry)
+        drag_k = k_base
+        if model == "vacuum":
+            drag_k = 0.0
+        elif model == "adiabatic":
+            drag_k *= density_ratio(y)
+        ax = -drag_k * speed * rx
+        ay = -G - drag_k * speed * ry
+        nx, ny = x + vx * dt, y + vy * dt
+        vx, vy = vx + ax * dt, vy + ay * dt
+        if ny < 0:  # interpolate the landing point
+            f = y / (y - ny)
+            xs.append(x + f * (nx - x))
+            ys.append(0.0)
+            return np.array(xs), np.array(ys)
+        x, y = nx, ny
+        xs.append(x)
+        ys.append(y)
+
+
+def md_table(df, formats):
+    """Render a DataFrame as a pipe table so it displays in the PDF."""
+    cols = list(df.columns)
+    lines = ["| " + " | ".join(cols) + " |",
+             "|" + "|".join(["--:"] * len(cols)) + "|"]
+    for i in range(len(df)):
+        cells = [formats.get(c, "{}").format(df[c].iloc[i]) for c in cols]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+```
+
+```{python}
+#| output: false
+#| label: drag-coefficient-plot
+drag_speeds = np.linspace(0.0, 90.0, 451)
+drag_values = np.asarray(wind_velocity(drag_speeds), dtype=np.float64)
+c_drag = ROOT.TCanvas("c_drag", "Drag coefficient vs velocity", 900, 600)
+c_drag.SetGrid()
+drag_graph = ROOT.TGraph(len(drag_speeds), drag_speeds, drag_values)
+drag_graph.SetTitle("Drag coefficient vs velocity;Velocity (m/s);Drag coefficient k (m^{-1})")
+drag_graph.SetLineColor(ROOT.TColor.GetColor("#0072B2"))
+drag_graph.SetLineWidth(3)
+drag_graph.Draw("AL")
+reference_graph = ROOT.TGraph(1, np.array([V0]), np.array([params["k"]]))
+reference_graph.SetMarkerStyle(20)
+reference_graph.SetMarkerColor(ROOT.TColor.GetColor("#D55E00"))
+reference_graph.Draw("P SAME")
+drag_legend = ROOT.TLegend(0.56, 0.70, 0.88, 0.88)
+drag_legend.AddEntry(drag_graph, "k(v)", "l")
+drag_legend.AddEntry(reference_graph, "110 mph reference", "p")
+drag_legend.Draw()
+c_drag.SaveAs("figures/lab3_drag_coefficient.png")
+```
+
+```{python}
+#| output: false
+#| label: validation
+rows = []
+for a in angles:
+    sim = simulate(a, model="vacuum")[0][-1]
+    exact_r = analytical_range(a)
+    rows.append({"Angle (deg)": a, "Simulated (m)": sim,
+                 "Analytical (m)": exact_r, "Error (m)": sim - exact_r})
+val_df = pd.DataFrame(rows)
+print(md_table(val_df, {"Angle (deg)": "{:d}", "Simulated (m)": "{:.2f}",
+                        "Analytical (m)": "{:.2f}", "Error (m)": "{:+.2f}"}))
+```
+
+```{python}
+#| output: false
+#| label: trajectories
+trajectories = {a: simulate(a, wind=0.0, model="adiabatic") for a in angles}
+COLORS = ['#0072B2', '#D55E00', '#009E73', '#CC79A7', '#E69F00', '#555555', '#332288']
+
+c1 = ROOT.TCanvas("c1", "Trajectories", 900, 600)
+c1.SetGrid()
+mg = ROOT.TMultiGraph()
+leg = ROOT.TLegend(0.70, 0.52, 0.88, 0.88)
+leg.SetBorderSize(1)
+leg.SetFillColor(0)
+traj_graphs = []
+for i, (a, (x, y)) in enumerate(trajectories.items()):
+    g = ROOT.TGraph(len(x), x, y)
+    g.SetLineColor(ROOT.TColor.GetColor(COLORS[i % len(COLORS)]))
+    g.SetLineWidth(2)
+    mg.Add(g, "L")
+    leg.AddEntry(g, f"{a} deg", "l")
+    traj_graphs.append(g)
+mg.SetTitle("Trajectories with drag, no wind;Horizontal distance (m);Height (m)")
+mg.Draw("A")
+leg.Draw()
+c1.SaveAs("figures/lab3_trajectories.png")
+```
+
+```{python}
+#| output: false
+#| label: scan
+wind_cases = [
+    ("Headwind", -25.0, "#0072B2"),
+    ("No wind", 0.0, "#555555"),
+    ("Tailwind", 25.0, "#009E73"),
+]
+scan_angles = list(range(0, 91))
+
+scan = {}
+for label, wind_speed, _ in wind_cases:
+    scan[label] = np.array([simulate(a, wind=wind_speed, model="adiabatic")[0][-1]
+                            for a in scan_angles])
+scan["Vacuum"] = np.array([simulate(a, wind=0.0, model="vacuum")[0][-1]
+                           for a in scan_angles])
+
+best = {}
+for label, ranges_case in scan.items():
+    i = int(np.argmax(ranges_case))
+    best[label] = (scan_angles[i], ranges_case[i])
+```
+
+```{python}
+#| output: false
+#| label: range-plot
+c2 = ROOT.TCanvas("c2", "Range vs angle", 900, 600)
+c2.SetGrid()
+mg2 = ROOT.TMultiGraph()
+leg2 = ROOT.TLegend(0.15, 0.62, 0.45, 0.88)
+leg2.SetBorderSize(1)
+leg2.SetFillColor(0)
+ax = np.array(scan_angles, dtype=np.float64)
+range_graphs = []
+for label, _, color in wind_cases + [("Vacuum", 0.0, "#D55E00")]:
+    g = ROOT.TGraph(len(ax), ax, np.array(scan[label], dtype=np.float64))
+    g.SetLineColor(ROOT.TColor.GetColor(color))
+    g.SetLineWidth(3)
+    if label == "Vacuum":
+        g.SetLineStyle(2)
+    mg2.Add(g, "L")
+    leg2.AddEntry(g, label, "l")
+    range_graphs.append(g)
+mg2.SetTitle("Range vs launch angle;Launch angle (deg);Range (m)")
+mg2.Draw("A")
+leg2.Draw()
+c2.SaveAs("figures/lab3_range_vs_angle.png")
+```
+
+```{python}
+#| output: false
+#| label: best-table
+best_df = pd.DataFrame([{"Case": k, "Best angle (deg)": v[0], "Range (m)": v[1]}
+                        for k, v in best.items()])
+best_df["Range vs vacuum"] = best_df["Range (m)"] / best["Vacuum"][1]
+tbl = md_table(best_df.assign(**{"Case": best_df["Case"]}),
+               {"Best angle (deg)": "{:d}", "Range (m)": "{:.2f}",
+                "Range vs vacuum": "{:.0%}"})
+# Left-align the case column.
+print(tbl.replace("|--:|", "|:--|", 1))
+```
+
+```{python}
+#| output: false
+#| label: angle-frames
+speeds_mph = list(range(30, 181, 10))
+constant_k = params["k"]
+
+angle_dfs = {}
+for angle in angles:
+    records = []
+    for spd_mph in speeds_mph:
+        spd_mps = spd_mph * 0.44704
+        xs, ys = simulate(angle, v0=spd_mps, k=constant_k, model="adiabatic")
+        records.append({
+            "velocity": spd_mph,
+            "velocity_mps": spd_mps,
+            "drag_coefficient_k": constant_k,
+            "range": xs[-1],
+        })
+    angle_dfs[angle] = pd.DataFrame(records)
+
+angle_dfs[45].head()
+```
+
+```{python}
+#| output: false
+#| label: regression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import r2_score, mean_squared_error
+from sklearn.model_selection import cross_val_predict, LeaveOneOut
+
+results_list = []
+trained_models = {}
+degrees = [1, 2, 3]
+
+for angle, df_angle in angle_dfs.items():
+    X = df_angle[["velocity"]]
+    y = df_angle["range"]
+
+    for deg in degrees:
+        model = make_pipeline(
+            PolynomialFeatures(degree=deg, include_bias=False),
+            LinearRegression()
+        )
+        model.fit(X, y)
+        y_pred = model.predict(X)
+        cv_pred = cross_val_predict(model, X, y, cv=LeaveOneOut())
+
+        r2 = r2_score(y, y_pred)
+        rmse = np.sqrt(mean_squared_error(y, y_pred))
+        cv_rmse = np.sqrt(mean_squared_error(y, cv_pred))
+        intercept = model.named_steps["linearregression"].intercept_
+        coefs = model.named_steps["linearregression"].coef_
+
+        eq_terms = [f"{intercept:.3f}"]
+        for p, c in enumerate(coefs, 1):
+            sign = "+" if c >= 0 else "-"
+            eq_terms.append(f"{sign} {abs(c):.4e}*v^{p}")
+        eq_str = " ".join(eq_terms)
+
+        model_name = f"Angle_{angle}_deg_Degree_{deg}"
+        trained_models[model_name] = model
+        results_list.append({
+            "angle": angle, "poly_degree": deg, "r2_score": r2,
+            "rmse": rmse, "cv_rmse": cv_rmse,
+            "equation": eq_str, "model_name": model_name,
+        })
+
+results_df = pd.DataFrame(results_list)
+```
+
+```{python}
+#| output: false
+#| label: regression-table
+shown = results_df[results_df["angle"].between(15, 75)][
+    ["angle", "poly_degree", "r2_score", "rmse", "cv_rmse"]
+].rename(columns={"angle": "Angle (deg)", "poly_degree": "Degree",
+                  "r2_score": "$R^2$", "rmse": "RMSE (m)", "cv_rmse": "LOO RMSE (m)"})
+print(md_table(shown, {"Angle (deg)": "{:d}", "Degree": "{:d}", "$R^2$": "{:.6f}",
+                       "RMSE (m)": "{:.3f}", "LOO RMSE (m)": "{:.3f}"}))
+```
+
+```{python}
+#| output: false
+#| label: best-models
+mid = results_df[results_df["angle"].between(15, 75)]
+best_per_angle = mid.loc[mid.groupby("angle")["cv_rmse"].idxmin()].reset_index(drop=True)
+overall = best_per_angle.sort_values("r2_score", ascending=False).iloc[0]
+
+summary = best_per_angle[["angle", "poly_degree", "r2_score", "rmse", "cv_rmse"]].rename(
+    columns={"angle": "Angle (deg)", "poly_degree": "Degree", "r2_score": "$R^2$",
+             "rmse": "RMSE (m)", "cv_rmse": "LOO RMSE (m)"})
+print(md_table(summary, {"Angle (deg)": "{:d}", "Degree": "{:d}", "$R^2$": "{:.6f}",
+                         "RMSE (m)": "{:.3f}", "LOO RMSE (m)": "{:.3f}"}))
+print()
+for _, row in best_per_angle.iterrows():
+    print(f"- **{int(row['angle'])}°**, degree {int(row['poly_degree'])}: "
+          f"`R(v) = {row['equation']}`")
+```
+
+```{python}
+#| output: false
+#| label: fit-plot
+c3 = ROOT.TCanvas("c3", "Range vs speed", 900, 600)
+c3.SetGrid()
+mg3 = ROOT.TMultiGraph()
+leg3 = ROOT.TLegend(0.14, 0.58, 0.34, 0.88)
+leg3.SetBorderSize(1)
+leg3.SetFillColor(0)
+fit_graphs = []
+v_fine = np.linspace(30, 180, 151)
+for i, (_, row) in enumerate(best_per_angle.iterrows()):
+    a = int(row["angle"])
+    color = ROOT.TColor.GetColor(COLORS[i % len(COLORS)])
+    df_a = angle_dfs[a]
+    pts = ROOT.TGraph(len(df_a), df_a["velocity"].to_numpy(dtype=np.float64),
+                      df_a["range"].to_numpy(dtype=np.float64))
+    pts.SetMarkerStyle(20)
+    pts.SetMarkerSize(0.8)
+    pts.SetMarkerColor(color)
+    fit = trained_models[row["model_name"]].predict(pd.DataFrame({"velocity": v_fine}))
+    line = ROOT.TGraph(len(v_fine), v_fine, np.array(fit, dtype=np.float64))
+    line.SetLineColor(color)
+    line.SetLineWidth(2)
+    mg3.Add(pts, "P")
+    mg3.Add(line, "L")
+    leg3.AddEntry(line, f"{a} deg", "l")
+    fit_graphs.extend([pts, line])
+mg3.SetTitle("Range vs initial speed (constant k);Initial speed (mph);Range (m)")
+mg3.Draw("A")
+leg3.Draw()
+c3.SaveAs("figures/lab3_range_vs_speed.png")
+```
+

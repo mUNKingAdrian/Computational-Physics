@@ -1,0 +1,472 @@
+---
+title: "Free Fall with Linear Air Resistance"
+subtitle: "Euler integration and analytical solutions"
+lang: en
+jupyter: python3
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: false
+    embed-resources: true
+  pdf:
+    toc: true
+    number-sections: true
+    documentclass: scrartcl
+    geometry: margin=1in
+    fontsize: 11pt
+execute:
+  echo: true
+  warning: false
+  error: false
+---
+
+## Purpose and computational setup
+
+This report develops the free-fall program in **Pasted markdown.md** into a computational-physics study. The source model, parameter values, state ordering, Euler update, analytical solutions, and first-nonpositive-position impact rule are retained.
+
+The questions are: How does linear air resistance change free fall? How closely does Euler integration follow the analytical trajectory? When does the Euler solution first reach the ground?
+
+Run the cells in order. Rendering requires Quarto, a Python Jupyter kernel with NumPy and IPython, and **PyROOT** available in that same Python environment. PDF rendering also requires a TeX installation. From the report directory, use:
+
+```bash
+quarto render free_fall_linear_drag.qmd --to html
+quarto render free_fall_linear_drag.qmd --to pdf
+```
+
+The plotting cells use ROOT in batch mode and embed exported PNG images in either format; they also save vector PDF copies under `figures/`. There is no interactive `input()` pause. This replaces the source program's interactive display behavior so rendering can finish unattended. If PyROOT is unavailable, the calculations and tables still execute and the report explicitly marks the missing plots.
+
+```{python}
+#| label: setup
+from pathlib import Path
+import numpy as np
+from IPython.display import Markdown, Image, display
+
+try:
+    import ROOT
+except ImportError:
+    ROOT = None
+else:
+    ROOT.gROOT.SetBatch(True)
+    ROOT.gStyle.SetOptStat(0)
+
+def show_table(headers, rows):
+    """Emit a Markdown table usable by both HTML and PDF output."""
+    lines = ["| " + " | ".join(headers) + " |",
+             "| " + " | ".join(["---"] * len(headers)) + " |"]
+    lines += ["| " + " | ".join(map(str, row)) + " |" for row in rows]
+    display(Markdown("\n".join(lines)))
+```
+
+## Physical model and sign convention
+
+Let $x$ be vertical position above the ground, with **upward positive**. The ground is $x=0$. Downward motion therefore has $v<0$, and gravitational acceleration is $g=-9.81\ \mathrm{m\,s^{-2}}$. Linear (Stokes) air resistance is
+
+$$
+F_D=-bv.
+$$
+
+Thus drag points upward when the object falls. Newton's second law gives
+
+$$
+m\frac{dv}{dt}=mg-bv,
+\qquad
+\boxed{\frac{dx}{dt}=v,\qquad \frac{dv}{dt}=g-\frac{b}{m}v.}
+$$
+
+The model assumes constant mass, gravity, and drag coefficient, with no buoyancy or wind. Stokes drag is a linear-drag idealization; its physical applicability depends on the flow regime. Here we study the specified model rather than fit a real object's drag law.
+
+| Quantity | Symbol | Value |
+|:--|:--|--:|
+| Gravitational acceleration | $g$ | $-9.81\ \mathrm{m\,s^{-2}}$ |
+| Mass | $m$ | $1.0\ \mathrm{kg}$ |
+| Linear drag coefficient | $b$ | $0.5\ \mathrm{kg\,s^{-1}}$ |
+| Initial position | $x_0$ | $10\ \mathrm{m}$ |
+| Initial velocity | $v_0$ | $0\ \mathrm{m\,s^{-1}}$ |
+| Baseline time step | $\Delta t$ | $0.1\ \mathrm{s}$ |
+| Maximum simulation time | $t_{\max}$ | $2\ \mathrm{s}$ |
+
+```{python}
+#| label: parameters
+g = -9.81
+m = 1.0
+b = 0.5
+initial_position = 10.0
+initial_velocity = 0.0
+dt = 0.1
+t_max = 2.0
+params = {"g": g, "m": m, "b": b}
+initial_state = np.array([initial_position, initial_velocity], dtype=np.float64)
+```
+
+## State-space representation
+
+The state stores position first and velocity second:
+
+$$
+\mathbf{s}=\begin{bmatrix}x\\v\end{bmatrix},
+\qquad
+\dot{\mathbf{s}}=f(t,\mathbf{s})=
+\begin{bmatrix}v\\g-(b/m)v\end{bmatrix}.
+$$
+
+The derivative function contains the physical law. The solver decides how to advance that law in time. Neither position nor time appears explicitly in the acceleration for this particular model, but the original function signature is useful for more general models.
+
+```{python}
+#| label: physics
+def derivatives(t, state, params):
+    position, velocity = state
+    g, m, b = params["g"], params["m"], params["b"]
+    dx_dt = velocity
+    dv_dt = g - (b / m) * velocity
+    return np.array([dx_dt, dv_dt], dtype=np.float64)
+```
+
+## Characteristic time and analytical solution
+
+### Terminal velocity and the time constant tau
+
+Define
+
+$$
+\tau=\frac{m}{b}=2\ \mathrm{s}.
+$$
+
+At terminal velocity the acceleration is zero:
+
+$$
+0=g-\frac{v_T}{\tau}
+\quad\Longrightarrow\quad
+\boxed{v_T=g\tau=-19.62\ \mathrm{m\,s^{-1}}.}
+$$
+
+Terminal velocity is negative under our sign convention; terminal *speed* is $19.62\ \mathrm{m\,s^{-1}}$. The time constant $\tau=m/b$ describes how quickly velocity approaches terminal velocity: after one $\tau$, the difference $v-v_T$ is $e^{-1}$ times its initial value. It is not the time at which terminal velocity is reached exactly.
+
+### Derivation of velocity
+
+Rewrite Newton's equation as
+
+$$
+\frac{dv}{dt}+\frac{v}{\tau}=g.
+$$
+
+Multiplying by the integrating factor $e^{t/\tau}$ gives
+
+$$
+\frac{d}{dt}\left(e^{t/\tau}v\right)=ge^{t/\tau}.
+$$
+
+Integrating from $0$ to $t$ and using $v(0)=v_0$,
+
+$$
+e^{t/\tau}v(t)-v_0
+=g\tau\left(e^{t/\tau}-1\right).
+$$
+
+Therefore
+
+$$
+\boxed{v(t)=g\tau+(v_0-g\tau)e^{-t/\tau}
+=v_T+(v_0-v_T)e^{-t/\tau}.}
+$$
+
+For release from rest this becomes $v(t)=g\tau(1-e^{-t/\tau})$.
+
+### Derivation of position
+
+Integrate the velocity with the initial condition $x(0)=x_0$:
+
+$$
+\begin{aligned}
+x(t)-x_0
+&=\int_0^t\left[g\tau+(v_0-g\tau)e^{-u/\tau}\right]du\\
+&=g\tau t+\tau(v_0-g\tau)(1-e^{-t/\tau}).
+\end{aligned}
+$$
+
+Hence
+
+$$
+\boxed{x(t)=x_0+g\tau t+\tau(v_0-g\tau)(1-e^{-t/\tau}).}
+$$
+
+These expressions reproduce the initial conditions, and differentiating $x(t)$ gives $v(t)$. When $b=0$, use $v=v_0+gt$ and $x=x_0+v_0t+\tfrac12gt^2$ directly, since $\tau=m/b$ is then undefined.
+
+```{python}
+#| label: analytical-functions
+def analytical_velocity(t, v0, params):
+    t = np.asarray(t, dtype=np.float64)
+    g, m, b = params["g"], params["m"], params["b"]
+    if b == 0.0:
+        return v0 + g * t
+    tau = m / b
+    return g * tau + (v0 - g * tau) * np.exp(-t / tau)
+
+def analytical_position(t, x0, v0, params):
+    t = np.asarray(t, dtype=np.float64)
+    g, m, b = params["g"], params["m"], params["b"]
+    if b == 0.0:
+        return x0 + v0 * t + 0.5 * g * t**2
+    tau = m / b
+    # -expm1(-t/tau) equals 1-exp(-t/tau), with better small-t accuracy.
+    return x0 + g * tau * t + tau * (v0 - g * tau) * (-np.expm1(-t / tau))
+
+def exact_state(t):
+    return np.column_stack((
+        analytical_position(t, initial_position, initial_velocity, params),
+        analytical_velocity(t, initial_velocity, params)))
+
+tau = m / b
+terminal_velocity = g * tau
+print(f"tau = {tau:.3f} s; terminal velocity = {terminal_velocity:.3f} m/s")
+```
+
+## Euler integration
+
+Over one interval, the exact state change is the integral of a changing derivative:
+
+$$
+\mathbf{s}(t+\Delta t)=\mathbf{s}(t)
++\int_t^{t+\Delta t}f(u,\mathbf{s}(u))\,du.
+$$
+
+Euler approximates the derivative by its value at the start of the interval:
+
+$$
+\boxed{\mathbf{s}_{n+1}=\mathbf{s}_n+\Delta t\,f(t_n,\mathbf{s}_n).}
+$$
+
+Both components use the **old** state:
+
+$$
+x_{n+1}=x_n+v_n\Delta t,
+\qquad
+v_{n+1}=v_n+\left(g-\frac{b}{m}v_n\right)\Delta t.
+$$
+
+### First two steps by hand
+
+At $t_0=0$, $(x_0,v_0)=(10,0)$ and $a_0=-9.81\ \mathrm{m\,s^{-2}}$. With $\Delta t=0.1\ \mathrm{s}$,
+
+$$
+\begin{aligned}
+x_1&=10+(0)(0.1)=10\ \mathrm{m},\\
+v_1&=0+(-9.81)(0.1)=-0.981\ \mathrm{m\,s^{-1}}.
+\end{aligned}
+$$
+
+Euler predicts no position change on this first step because it uses the initial velocity for the entire interval. The actual object starts moving immediately.
+
+At $t_1=0.1\ \mathrm{s}$,
+
+$$
+a_1=-9.81-0.5(-0.981)=-9.3195\ \mathrm{m\,s^{-2}},
+$$
+
+so
+
+$$
+\begin{aligned}
+x_2&=10+(-0.981)(0.1)=9.9019\ \mathrm{m},\\
+v_2&=-0.981+(-9.3195)(0.1)=-1.91295\ \mathrm{m\,s^{-1}}.
+\end{aligned}
+$$
+
+The upward drag has reduced the magnitude of the downward acceleration.
+
+```{python}
+#| label: euler-solver
+def euler_step(t, state, dt, params):
+    return state + dt * derivatives(t, state, params)
+
+def simulate(step, dt, t_end=t_max):
+    # All requested step sizes divide t_max. Avoid arange endpoint drift.
+    n = int(round(t_end / dt))
+    if dt <= 0 or not np.isclose(n * dt, t_end):
+        raise ValueError("Use a positive step that divides t_end.")
+    time = np.linspace(0.0, t_end, n + 1, dtype=np.float64)
+    state = np.zeros((n + 1, 2), dtype=np.float64)
+    state[0] = initial_state
+    for i in range(1, len(time)):
+        state[i] = step(time[i - 1], state[i - 1], dt, params)
+    return time, state
+
+time, state = simulate(euler_step, dt)
+position_euler = np.ascontiguousarray(state[:, 0])
+velocity_euler = np.ascontiguousarray(state[:, 1])
+analytical = exact_state(time)
+position_analytical = np.ascontiguousarray(analytical[:, 0])
+velocity_analytical = np.ascontiguousarray(analytical[:, 1])
+```
+
+### Numerical versus analytical results
+
+The table retains all baseline time samples from the original program. Values after impact represent a mathematical continuation of the free-flight equations below $x=0$; they do not model penetration, a bounce, or contact with the ground.
+
+```{python}
+#| label: baseline-table
+#| echo: false
+show_table(
+    ["Time (s)", "Euler x (m)", "Exact x (m)", "Euler v (m/s)", "Exact v (m/s)"],
+    [[f"{t:.2f}", f"{xe:.4f}", f"{xa:.4f}", f"{ve:.4f}", f"{va:.4f}"]
+     for t, (xe, ve), (xa, va) in zip(time, state, analytical)])
+```
+
+## Discrete decay and the continuous exponential
+
+With $\tau=m/b$, the velocity update is
+
+$$
+\boxed{v_{n+1}=(1-\Delta t/\tau)v_n+g\Delta t.}
+$$
+
+A fixed point satisfies $v_{n+1}=v_n=v_*$, giving
+
+$$
+\frac{\Delta t}{\tau}v_*=g\Delta t
+\quad\Longrightarrow\quad v_*=g\tau=v_T.
+$$
+
+Subtracting this fixed point yields
+
+$$
+v_{n+1}-v_T=(1-\Delta t/\tau)(v_n-v_T).
+$$
+
+Repeated substitution gives the exact solution of the **discrete** Euler recurrence:
+
+$$
+\boxed{v_n=v_T+(v_0-v_T)(1-\Delta t/\tau)^n.}
+$$
+
+Euler therefore has the correct terminal-velocity fixed point, but approximates the rate of approach. For $t=n\Delta t$ held fixed and $\Delta t\to0$ along grids containing $t$,
+
+$$
+\log\left[(1-\Delta t/\tau)^{t/\Delta t}\right]
+=\frac{t}{\Delta t}\log(1-\Delta t/\tau)
+=-t/\tau-\frac{t}{2\tau^2}\Delta t+O(\Delta t^2).
+$$
+
+Consequently,
+
+$$
+\boxed{\lim_{\Delta t\to0}(1-\Delta t/\tau)^{t/\Delta t}
+=e^{-t/\tau}.}
+$$
+
+For $0<\Delta t/\tau<1$, Euler's decay factor is smaller than the exact one, so release from rest produces a velocity that is too negative at matching times. Summing the position updates also gives
+
+$$
+x_n=x_0+v_Tn\Delta t+
+\tau(v_0-v_T)\left[1-(1-\Delta t/\tau)^n\right].
+$$
+
+In this case Euler's position is too high, despite its velocity being too negative, because the position update uses each interval's starting velocity. This illustrates why both components must be checked.
+
+The velocity deviation decays stably when $|1-\Delta t/\tau|<1$, or $0<\Delta t<2\tau=4\ \mathrm{s}$. It alternates about terminal velocity when $1<\Delta t/\tau<2$. The baseline step of $0.1\ \mathrm{s}$ gives monotone decay. Stability alone does not guarantee accuracy.
+
+## Ground impact
+
+As in the original program, we estimate ground impact by finding the first Euler position satisfying $x_n\leq 0$. The corresponding grid time is reported as the approximate impact time. If no position meets this condition, the object has not reached the ground during the simulated interval.
+
+```{python}
+#| label: ground-impact
+ground_indices = np.where(position_euler <= 0.0)[0]
+if len(ground_indices) > 0:
+    impact_index = ground_indices[0]
+    impact_time_euler = time[impact_index]
+    print(f"Approximate Euler ground-impact time: {impact_time_euler:.3f} s")
+else:
+    print("Euler solution did not reach the ground during the simulation.")
+```
+
+For the specified parameters and $\Delta t=0.1\ \mathrm{s}$, the first nonpositive Euler position occurs at $t=1.7\ \mathrm{s}$.
+
+## ROOT visualization
+
+`TGraph` receives contiguous double-precision arrays, as in the source program. Euler samples are dots without connecting lines; a dense analytical curve shows the continuous reference. Batch canvases are exported and then embedded, keeping the report independent of a graphical ROOT window.
+
+The plots retain the full two-second interval to match the program. Values below ground are only free-flight mathematical continuations.
+
+```{python}
+#| label: root-helpers
+figures = Path("figures")
+figures.mkdir(exist_ok=True)
+root_objects = []  # Keep canvases, graphs, and legends alive through export.
+
+def root_plot(name, title, ylabel, series):
+    if ROOT is None:
+        display(Markdown("**ROOT plot unavailable:** install PyROOT "
+                         "in the rendering kernel and render again."))
+        return
+    canvas = ROOT.TCanvas(name, title, 1000, 650)
+    canvas.SetLeftMargin(0.13)
+    canvas.SetBottomMargin(0.13)
+    canvas.SetGrid()
+    multigraph = ROOT.TMultiGraph()
+    xlabel = "Time (s)"
+    multigraph.SetTitle(f"{title};{xlabel};{ylabel}")
+    legend = ROOT.TLegend(0.57, 0.69, 0.88, 0.88)
+    legend.SetFillStyle(0)
+    legend.SetBorderSize(0)
+    keep = [canvas, multigraph, legend]
+    for label, xs, ys, color, marker in series:
+        xs = np.ascontiguousarray(xs, dtype=np.float64)
+        ys = np.ascontiguousarray(ys, dtype=np.float64)
+        graph = ROOT.TGraph(len(xs), xs, ys)
+        graph.SetLineColor(color)
+        graph.SetMarkerColor(color)
+        graph.SetLineWidth(2)
+        graph.SetMarkerStyle(marker or 20)
+        graph.SetMarkerSize(0.8)
+        multigraph.Add(graph, "P" if marker else "L")
+        legend.AddEntry(graph, label, "p" if marker else "l")
+        keep.extend([xs, ys, graph])
+    multigraph.Draw("A")
+    legend.Draw()
+    canvas.Update()
+    canvas.Update()
+    png = figures / f"{name}.png"
+    canvas.SaveAs(str(png))
+    canvas.SaveAs(str(figures / f"{name}.pdf"))
+    root_objects.extend(keep)
+    canvas.Close()  # Embed the exported image only; suppress notebook canvas output.
+    display(Image(filename=str(png)))
+```
+
+```{python}
+#| label: fig-velocity
+#| fig-cap: "Velocity with linear air resistance. Euler predicts a more negative velocity than the analytical solution."
+#| fig-width: 8
+#| fig-height: 5.2
+if ROOT is not None:
+    dense_time = np.linspace(0, t_max, 501)
+    root_plot("velocity", "Velocity vs Time", "Velocity (m/s)", [
+        ("Euler numerical", time, velocity_euler, ROOT.kRed + 1, 20),
+        ("Analytical", dense_time, exact_state(dense_time)[:, 1], ROOT.kGreen + 2, None),
+    ])
+else:
+    display(Markdown("**Velocity plot omitted: PyROOT is unavailable.**"))
+```
+
+```{python}
+#| label: fig-position
+#| fig-cap: "Position above ground. Euler falls too slowly in position, delaying its crossing. Negative positions are a mathematical continuation, not a contact model."
+#| fig-width: 8
+#| fig-height: 5.2
+if ROOT is not None:
+    root_plot("position", "Position vs Time", "Position (m)", [
+        ("Euler numerical", time, position_euler, ROOT.kBlue + 1, 20),
+        ("Analytical", dense_time, exact_state(dense_time)[:, 0], ROOT.kGreen + 2, None),
+    ])
+else:
+    display(Markdown("**Position plot omitted: PyROOT is unavailable.**"))
+```
+
+## Conclusions
+
+Linear/Stokes air resistance makes acceleration depend on velocity. The time constant $\tau=m/b=2\ \mathrm{s}$ describes how quickly the velocity approaches $v_T=g\tau=-19.62\ \mathrm{m\,s^{-1}}$. After a time $\tau$, the difference between velocity and terminal velocity is $e^{-1}$ times its initial value.
+
+Euler replaces a changing derivative by its value at the beginning of each step. The position and velocity plots compare the resulting numerical dots with the analytical curves. For this release from rest, Euler predicts a position that is too high and a velocity that is too negative at matching times. Its discrete velocity recurrence approaches the continuous exponential as the time step shrinks.
+
+Using the original program's first-nonpositive-position rule, the approximate Euler ground-impact time is $1.7\ \mathrm{s}$. The separation between `derivatives()` and `euler_step()` keeps the physical equations distinct from the numerical update.
