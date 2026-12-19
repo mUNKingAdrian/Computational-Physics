@@ -4,7 +4,28 @@
 
 How can you tell whether a numerical model is giving a meaningful answer? These four studies use different checks, from comparing two independent models of diffusion to testing a simulation against a known physical law.
 
-This portfolio summarizes the methods and checks. Course handouts, full solutions and source files are excluded.
+## Lab files
+
+| Study | Report | Python | Quarto |
+| --- | --- | --- | --- |
+| 6 · Planetary motion | [PDF](Lab6_Planetary_Motion.pdf) | [lab6.py](lab6.py) | [lab6.qmd](lab6.qmd) |
+| 7 · Electric potential and fields | [PDF](lab7.pdf) | [lab7.py](lab7.py) | [lab7.qmd](lab7.qmd) |
+| 8 · Magnetic fields | [PDF with code appendix](lab8.pdf) | In report | — |
+| 9 · Diffusion by random walk | [PDF](lab9.pdf) | [lab9.py](lab9.py) | [lab9.qmd](lab9.qmd) |
+
+The Lab 6 Quarto source still has a placeholder in its conclusions section. Lab 8 includes its program in the PDF appendix.
+
+### Running the studies
+
+Copy each Python script and its matching Quarto file into **a separate working directory per lab**. Several scripts create files named `results.md` and `code.md`, so running them together can overwrite earlier outputs. Run the Python step first, then render the report with Quarto and a LaTeX installation.
+
+| Lab | Python step | Report step |
+| --- | --- | --- |
+| 6 | `python lab6.py --batch` | `quarto render lab6.qmd --to pdf` |
+| 7 | `python lab7.py --batch --backend auto` | `quarto render lab7.qmd --to pdf` |
+| 9 | `python lab9.py` | `quarto render lab9.qmd --to pdf` |
+
+All three scripts use NumPy. Labs 6 and 9 use CERN ROOT through PyROOT. Lab 7 uses Numba and supports ROOT or Matplotlib for plotting.
 
 ## Diffusion by random walk · Lab 9
 
